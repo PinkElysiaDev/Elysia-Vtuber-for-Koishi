@@ -42,6 +42,15 @@ else()
   )
 
   FetchContent_MakeAvailable(nlohmann_json cpp_httplib websocketpp)
+
+  # websocketpp 0.8.2 的上游 CMakeLists 是纯安装脚本，不定义任何库目标；
+  # 这里的 websocketpp::websocketpp 由 vendored 路径的惯例而来，FetchContent 路径需自建
+  # （头文件库标准做法：INTERFACE 目标 + 命名空间别名；Boost/OpenSSL 由下方主目标直接链接）
+  if(NOT TARGET websocketpp::websocketpp)
+    add_library(websocketpp_headers INTERFACE)
+    target_include_directories(websocketpp_headers INTERFACE ${websocketpp_SOURCE_DIR})
+    add_library(websocketpp::websocketpp ALIAS websocketpp_headers)
+  endif()
 endif()
 
 add_executable(vtuber_backend
