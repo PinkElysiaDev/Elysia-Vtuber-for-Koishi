@@ -9,8 +9,9 @@ export interface SessionDeps {
   gateway: LLMGateway
   tools: ToolRegistry
   getSystemPrompt: () => string
+  /** 辅助提示词：非空时作为第二条 system 消息拼接在 systemPrompt 之后 */
+  getAssistPrompt?: () => string
   getRoomId: () => string
-  getHistory: () => StandardEvent[]
   maxRounds?: number
   /** 工具加载开关（name → false 禁用；缺失 = 启用）。省略时全部加载 */
   getToolGate?: () => Record<string, boolean>
@@ -40,13 +41,15 @@ export class LLMSession {
   async run(events: StandardEvent[], prompt?: string): Promise<SessionResult> {
     const ctx = {
       events,
-      history: this.deps.getHistory(),
       roomId: this.deps.getRoomId(),
     }
     const system = expandTemplate(this.deps.getSystemPrompt() || DEFAULT_SYSTEM, ctx)
+    const assistRaw = (this.deps.getAssistPrompt?.() ?? '').trim()
+    const assist = assistRaw ? expandTemplate(assistRaw, ctx) : ''
     const user = expandTemplate(prompt || defaultUserPrompt(events), ctx)
     const messages: ChatMessage[] = [
       { role: 'system', content: system },
+      ...(assist ? [{ role: 'system' as const, content: assist }] : []),
       { role: 'user', content: user },
     ]
     return this.loop(messages)

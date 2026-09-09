@@ -601,6 +601,22 @@ html, body {
   border-color: rgba(239, 68, 68, 0.3);
 }
 
+/* Playground 运行中指示（呼吸闪烁） */
+@keyframes pgPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.pg-running {
+  color: var(--th-accent);
+  animation: pgPulse 1.2s ease-in-out infinite;
+}
+
+/* 提示词工坊输入框：高度随内容自适应（resize 关闭，超出上限内部滚动） */
+textarea.js-prompt-area {
+  resize: none;
+  overflow-y: auto;
+}
+
 /* Modals & Backdrop */
 .modal-backdrop {
   position: fixed;

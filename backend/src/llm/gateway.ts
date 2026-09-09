@@ -1,23 +1,23 @@
 /**
- * LLM 网关（薄适配层）：内部 ChatMessage/ToolSpec ↔ canonical 转换，
- * 协议编码/HTTP 发送/解码全部委托 @elysia-ai/request-kit 的 chatCanonical
+ * LLM 网关（薄适配层）：内部 ChatMessage/ToolSpec ↔ maheshvara 转换，
+ * 协议编码/HTTP 发送/解码全部委托 @elysia-ai/request-kit 的 chatMaheshvara
  * （其内部经 @elysia-ai 协议包转换、并由 request-kit 自己的 buildRequest 发送——全生态唯一一份 LLM 客户端实现）。
  */
 import type { LLMConfig, LlmModelProfile, LlmThinkingConfig } from '../config'
 import type { ChatMessage, ChatRequest, ChatResult, ToolCall, ToolSpec } from './types'
 import {
-  chatCanonical,
+  chatMaheshvara,
   chatText,
-  canonicalResponseText,
+  maheshvaraResponseText,
   type LlmEndpointConfig,
   type LlmProvider,
   type SimpleMessage,
   type SimplePart,
 } from '@elysia-ai/request-kit'
 
-/** canonical 类型经 request-kit 导出推导，避免 CJS 直接 import ESM 包的类型声明 */
-type CanonicalRequest = Parameters<typeof chatCanonical>[0]
-type CanonicalResponse = Awaited<ReturnType<typeof chatCanonical>>
+/** maheshvara 类型经 request-kit 导出推导，避免 CJS 直接 import ESM 包的类型声明 */
+type MaheshvaraRequest = Parameters<typeof chatMaheshvara>[0]
+type MaheshvaraResponse = Awaited<ReturnType<typeof chatMaheshvara>>
 
 const DEFAULT_TIMEOUT_MS = 60000
 
@@ -34,10 +34,10 @@ function toProvider(provider: string): LlmProvider {
   return 'openai'
 }
 
-/** 内部消息 → canonical。tool_calls 的 arguments 统一序列化为字符串（四协议编码器均接受，OpenAI 侧只认字符串）。 */
-function toCanonical(request: ChatRequest, model: string): CanonicalRequest {
+/** 内部消息 → maheshvara。tool_calls 的 arguments 统一序列化为字符串（四协议编码器均接受，OpenAI 侧只认字符串）。 */
+function toMaheshvara(request: ChatRequest, model: string): MaheshvaraRequest {
   const instructions: string[] = []
-  const messages: CanonicalRequest['messages'] = []
+  const messages: MaheshvaraRequest['messages'] = []
   for (const msg of request.messages) {
     if (msg.role === 'system') {
       if (msg.content) instructions.push(msg.content)
@@ -77,11 +77,11 @@ function toCanonical(request: ChatRequest, model: string): CanonicalRequest {
     messages,
     tools: request.tools?.length
       ? request.tools.map((tool) => ({
-        type: 'function' as const,
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.parameters,
-      }))
+          type: 'function' as const,
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        }))
       : undefined,
   }
 }
@@ -100,8 +100,8 @@ function parseArgs(raw: unknown): Record<string, unknown> {
   return {}
 }
 
-/** canonical 响应 → 内部 ChatResult（兼容 function_call 项与 message.tool_calls 两种表示，取其一防重复）。 */
-function fromCanonical(res: CanonicalResponse): ChatResult {
+/** maheshvara 响应 → 内部 ChatResult（兼容 function_call 项与 message.tool_calls 两种表示，取其一防重复）。 */
+function fromMaheshvara(res: MaheshvaraResponse): ChatResult {
   const toolCalls: ToolCall[] = []
   for (const item of res.output ?? []) {
     if (item.type === 'function_call' && !item.tool_calls?.length) {
@@ -120,7 +120,7 @@ function fromCanonical(res: CanonicalResponse): ChatResult {
     }
   }
   return {
-    content: canonicalResponseText(res),
+    content: maheshvaraResponseText(res),
     finishReason: res.stop_reason ?? '',
     toolCalls,
   }
@@ -155,20 +155,20 @@ export class LLMGateway {
     if (!resolved.apiKey) {
       throw new Error('LLM apiKey 未配置')
     }
-    const canonical = toCanonical(request, resolved.model)
-    if (resolved.topP !== undefined) canonical.top_p = resolved.topP
-    // 思考开关：anthropic/gemini 走 canonical.thinking（协议包转 thinkingConfig / budget_tokens），
-    // openai 系走 canonical.reasoning.effort（协议包转 reasoning_effort）
+    const maheshvara = toMaheshvara(request, resolved.model)
+    if (resolved.topP !== undefined) maheshvara.top_p = resolved.topP
+    // 思考开关：anthropic/gemini 走 maheshvara.thinking（协议包转 thinkingConfig / budget_tokens），
+    // openai 系走 maheshvara.reasoning.effort（协议包转 reasoning_effort）
     const thinking = resolved.thinking
     if (thinking?.enabled) {
       if (resolved.provider === 'anthropic' || resolved.provider === 'gemini') {
-        canonical.thinking = thinking.effort ? { enabled: true, effort: thinking.effort } : { enabled: true }
+        maheshvara.thinking = thinking.effort ? { enabled: true, effort: thinking.effort } : { enabled: true }
       } else {
-        canonical.reasoning = { effort: thinking.effort || 'medium' }
+        maheshvara.reasoning = { effort: thinking.effort || 'medium' }
       }
     }
-    const res = await chatCanonical(canonical, this.endpointConfig(resolved))
-    return fromCanonical(res)
+    const res = await chatMaheshvara(maheshvara, this.endpointConfig(resolved))
+    return fromMaheshvara(res)
   }
 
   /**

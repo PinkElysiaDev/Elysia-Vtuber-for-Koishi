@@ -144,7 +144,7 @@ async function testCommands(): Promise<void> {
 async function testInstant(): Promise<void> {
   console.log('[3] 即时应对（条件/动作/变量矩阵）')
   const routed: Array<Array<{ method: string; text: string }>> = []
-  const llmCalls: Array<{ directive?: string; rule: string }> = []
+  const llmCalls: Array<{ events: StandardEvent[]; rule: string }> = []
   const abilityRuns: Array<{ ability: string; args: Record<string, unknown> }> = []
   const emits: Array<Record<string, unknown>> = []
   const cfg: InstantConfig = {
@@ -174,7 +174,7 @@ async function testInstant(): Promise<void> {
     getConfig: () => cfg,
     getRoomId: () => '2233',
     route: async (segs) => { routed.push(segs) },
-    onLlm: (event, directive, ruleName) => { llmCalls.push({ directive, rule: ruleName }) },
+    onLlm: (events, ruleName) => { llmCalls.push({ events, rule: ruleName }) },
     runAbility: async (ability, args) => { abilityRuns.push({ ability, args }); return { ok: true, message: 'done' } },
     emit: (data) => { emits.push(data) },
   })
@@ -187,7 +187,9 @@ async function testInstant(): Promise<void> {
   ok(await engine.handle(scSmall) === false, '低于金额阈值的 SC 不触发（走合并器）')
   const scBig: StandardEvent = { ...scSmall, data: { price: 100, message: '加油' } }
   ok(await engine.handle(scBig) === true, '大额 SC 命中金额条件')
-  ok(llmCalls.length === 1 && llmCalls[0].directive === '请优先回应这条SC', 'llm 动作携带定向指令')
+  const llmEvts = llmCalls[0]?.events ?? []
+  ok(llmEvts.length === 2 && llmEvts[0].type === 'superchat', 'llm 动作：触发事件进本轮 events')
+  ok(llmEvts[1]?.type === 'system.directive' && llmEvts[1].data.content === '请优先回应这条SC', 'llm 动作：定向指令事件化（system.directive 追加在事件后）')
 
   ok(await engine.handle(danmaku('主播几点播')) === true, '正则条件命中')
   ok(routed[routed.length - 1][0].text === '小明 问的是 主播', '正则捕获组变量 {{match.1}} 展开')
@@ -433,7 +435,7 @@ function connectWs(port: number): Promise<{ call: (method: string, params?: unkn
 }
 
 function cfgHasVariables(cfg: any): boolean {
-  return Boolean(cfg?.llm?.variables?.history?.sources && cfg?.llm?.variables?.now)
+  return Boolean(cfg?.llm?.variables?.eventsHistory && cfg?.llm?.variables?.now)
 }
 
 async function testService(): Promise<void> {
@@ -501,15 +503,15 @@ async function testService(): Promise<void> {
     ok(String(last1.system_prompt).includes('你最近说过：'), '{{memory}} 变量在 system 提示词中展开')
     ok(!String(last1.user_prompt).includes('当前观众') && !String(last1.user_prompt).includes('你最近说过'), '附加上下文块已从 user 消息移除')
 
-    // 变量系统：{{history}} 过滤与条数、{{now}} 自定义格式、{{state.*}} 后端状态注入
+    // 变量系统：{{events_history}} 轮次快照、{{now}} 自定义格式、{{state.*}} 后端状态注入
     ok(cfgHasVariables(await rpc.call('config.get', {})), 'llm.variables 默认设置就位')
     await rpc.call('config.updatePaths', {
       entries: [
-        { path: 'llm.systemPrompt', value: 'STAY_SILENT_TEST 你是测试主播。\n历史：\n{{history}}\n时间：{{now}}' },
+        { path: 'llm.systemPrompt', value: 'STAY_SILENT_TEST 你是测试主播。\n历史：\n{{events_history}}\n时间：{{now}}' },
         {
           path: 'llm.variables',
           value: {
-            history: { count: 2, sources: { danmaku: true, gift: false, superchat: false, enter: false, follow: false, like: false, guard: false, liveStart: false, liveEnd: false, system: false } },
+            eventsHistory: { rounds: 5 },
             now: { detail: 'datetime', timezone: 'utc', offsetHours: 0, template: 'MM月DD日HH点' },
           },
         },
@@ -517,12 +519,15 @@ async function testService(): Promise<void> {
     })
     svc.onEvent(danmaku('第一条', 'u10', '甲'))
     svc.onEvent({ type: 'gift', timestamp: Date.now(), roomId: '2233', user: { uid: 'u11', name: '乙' }, data: { giftName: '小心心', num: 1, price: 100 } })
-    svc.onEvent(danmaku('第二条', 'u12', '丙'))
+    await sleep(900)
+    // 下一轮触发：{{events_history}} 应包含上一轮完整快照（弹幕 + 礼物同轮全量，无来源过滤）
+    svc.onEvent(danmaku('第三条', 'u13', '丁'))
     await sleep(900)
     const varTrace = (await rpc.call('trace.list', { limit: 1 })).traces[0]
     const sys = String(varTrace.system_prompt)
-    ok(sys.includes('第一条') && sys.includes('第二条'), '{{history}} 包含弹幕来源历史（count=2 截断最新两条）')
-    ok(!sys.includes('小心心'), '{{history}} 按来源过滤（礼物被排除）')
+    ok(sys.includes('第一条') && sys.includes('小心心'), '{{events_history}} 包含上一轮触发完整快照（弹幕+礼物）')
+    ok(/第 \d+ 轮触发（\d{2}:\d{2}，\d+ 条）/.test(sys), '{{events_history}} 按轮次分块渲染')
+    ok(!sys.includes('第三条'), '{{events_history}} 不含本轮事件（本轮走 {{events}}）')
     ok(/\d{2}月\d{2}日\d{2}点/.test(sys), '{{now}} 按自定义模板格式化')
     // 引用 state 后注入
     await rpc.call('config.updatePaths', { entries: [{ path: 'llm.systemPrompt', value: '你是测试主播。\n播放：{{state.jukebox.playing}}\n队列：{{state.jukebox.queue}}\n模型：{{state.live2d.model}}' }] })
@@ -545,6 +550,7 @@ async function testService(): Promise<void> {
     // Prompt 预演（真实数据）
     const prompt = await rpc.call('prompt.preview', {})
     ok(String(prompt.user).includes('=== 直播间实时状况'), 'prompt.preview 返回完整 user 消息')
+    ok(typeof prompt.assist === 'string', 'prompt.preview 返回 assist 段（三提示词体系）')
 
     // 旧触发器 RPC 已删除
     let triggerRpcGone = false

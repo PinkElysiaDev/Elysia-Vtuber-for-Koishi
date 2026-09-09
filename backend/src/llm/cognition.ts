@@ -1,15 +1,18 @@
 /**
  * 统一认知引擎：所有"让大脑思考一次"的入口（合并器批量 / 即时应对插队 / 手动）汇到这里。
- * - 输入：直播间实时状况（事件清单）+ 可选定向指令；自我记忆经 {{memory}} 系统提示词变量注入
+ * - 输入：本轮触发事件集 {{events}}（批量=批内事件，即时=事件+指令事件，手动=指令事件）；
+ *   前几轮快照经 {{events_history}} 注入；自我记忆经 {{memory}} 注入
  * - 输出：模型经 send_reply 发言，或调用 stay_silent 行使沉默权
  * - 全程留痕（运行日志）：两端 prompt、回复、工具调用、决策、耗时
  * - 优先级串行队列：即时应对（SC 等）插队，其余按入队顺序执行
  */
 import type { StandardEvent } from '../modules/events'
-import type { ContextBuilder } from '../core/context'
 import type { TraceRecorder } from '../core/trace'
+import type { EventsHistoryStore } from '../core/events-history'
 import type { LLMGateway } from './gateway'
 import type { LLMSession, SessionResult } from './session'
+import type { ChatMessage } from './types'
+import type { VariableContext } from '../core/variables'
 import { expandTemplate, eventVariables, formatNowCustom } from '../core/variables'
 import type { VariableSettings } from '../config'
 
@@ -19,10 +22,8 @@ export interface CognitionRequest {
   source: CognitionSource
   /** 人类可读的触发原因（运行日志与广播展示） */
   reason: string
-  /** 本次相关事件（合并器批 / 即时规则的单条事件） */
+  /** 本轮事件集（合并器批 / 即时规则的事件+指令事件 / 手动的指令事件） */
   events: StandardEvent[]
-  /** 定向指令（即时规则 llm-immediate / 手动触发） */
-  directive?: string
   /** 0 最高（即时规则插队）；默认 1 */
   priority?: number
 }
@@ -43,14 +44,21 @@ export interface BackendState {
 export interface CognitionDeps {
   session: LLMSession
   gateway: LLMGateway
-  context: ContextBuilder
   trace: TraceRecorder
   getSystemPrompt: () => string
   getRoomId: () => string
+  /** 辅助提示词（assist_prompt）：非空时作为第二条 system 消息拼接在 systemPrompt 之后 */
+  getAssistPrompt?: () => string
+  /** 用户提示词模板（user_prompt）：空 = DEFAULT_USER_TEMPLATE */
+  getUserPrompt?: () => string
+  /** 轮次事件史（{{events_history}} 数据源；每轮触发完成后由本引擎写入快照） */
+  eventsHistory?: EventsHistoryStore
+  /** {{events_history}} 展示轮数（llm.variables.eventsHistory.rounds；缺省 5） */
+  getEventsHistoryRounds?: () => number
+  /** 单轮发送事件上限（保最新，防超大批撑爆上下文；缺省 30） */
+  getMaxEvents?: () => number
   /** 自我记忆文本（系统提示词 {{memory}} 变量的数据源；用户不引用则不注入） */
   getMemory?: () => string
-  /** {{history}}（event history）：按设置过滤/截断的历史事件 */
-  getHistory?: () => StandardEvent[]
   /** {{state.xxx}} 后端状态变量（点歌机 / Live2D） */
   getBackendState?: () => BackendState
   /** 变量设置（{{now}} 格式等） */
@@ -58,6 +66,9 @@ export interface CognitionDeps {
   /** 发言产出回调（service 记录短期记忆） */
   onOutputs?: (outputs: Array<{ method: string; text: string }>) => void
 }
+
+/** user 消息内置默认模板（user_prompt 为空时使用；{{events}} 为主通道） */
+export const DEFAULT_USER_TEMPLATE = '=== 直播间实时状况（最新在最下） ===\n{{events}}'
 
 interface QueueEntry {
   req: CognitionRequest
@@ -110,13 +121,9 @@ export class CognitionEngine {
   }
 
   /** 构建完整 user 消息（prompt.preview 与真实调用共用，保证所见即所得） */
-  buildUserMessage(directive: string | undefined): string {
-    const { feedBlock } = this.deps.context.build()
-    const parts: string[] = []
-    if (directive) parts.push(`【指令】${directive}`)
-    parts.push('=== 直播间实时状况（最新在最下） ===')
-    parts.push(feedBlock)
-    return parts.join('\n\n')
+  buildUserMessage(ctx: VariableContext = { events: [], roomId: this.deps.getRoomId() }): string {
+    const template = this.deps.getUserPrompt?.() || DEFAULT_USER_TEMPLATE
+    return expandTemplate(template, ctx)
   }
 
   private async execute(req: CognitionRequest): Promise<CognitionResult> {
@@ -124,28 +131,43 @@ export class CognitionEngine {
     let systemPrompt = ''
     let userPrompt = ''
     try {
-      // 系统提示词变量注入：{{memory}}（自我记忆）、{{history}}（event history 按设置）、
+      // 事件集截断：保最新，防超大批撑爆上下文（{{events}}/{{eventCount}} 一致）
+      const maxEvents = Math.max(1, this.deps.getMaxEvents?.() ?? 30)
+      const events = req.events.length > maxEvents ? req.events.slice(-maxEvents) : req.events
+
+      // 变量注入：{{events}}（本轮事件集）、{{events_history}}（前几轮快照）、{{memory}}（自我记忆）、
       // {{now}}（按设置格式化）、最近事件的 {{user.*}}/{{gift.*}}/{{sc.*}} 等、{{state.xxx}}（后端状态）
-      const last = req.events[req.events.length - 1]
+      const last = events[events.length - 1]
       const extra: Record<string, unknown> = {
         memory: this.deps.getMemory?.() ?? '',
         ...(last ? eventVariables(last) : {}),
       }
+      const historyStore = this.deps.eventsHistory
+      if (historyStore) {
+        const rounds = Math.max(0, Math.min(50, Number(this.deps.getEventsHistoryRounds?.() ?? 5) || 0))
+        extra.events_history = historyStore.format(rounds)
+      }
       const state = this.deps.getBackendState?.()
       if (state) extra.state = state
-      const ctx = {
-        events: req.events,
-        history: this.deps.getHistory?.() ?? [],
+      const ctx: VariableContext = {
+        events,
         roomId: this.deps.getRoomId(),
         extra,
         nowText: formatNowCustom(this.deps.getVariableSettings?.().now ?? { detail: 'datetime', timezone: 'local', offsetHours: 0, template: '' }),
       }
       systemPrompt = expandTemplate(this.deps.getSystemPrompt(), ctx)
-      userPrompt = this.buildUserMessage(req.directive)
-      const result = await this.deps.session.chat([
+      const assistRaw = (this.deps.getAssistPrompt?.() ?? '').trim()
+      const assistPrompt = assistRaw ? expandTemplate(assistRaw, ctx) : ''
+      userPrompt = this.buildUserMessage(ctx)
+      const messages: ChatMessage[] = [
         { role: 'system', content: systemPrompt },
+        ...(assistPrompt ? [{ role: 'system' as const, content: assistPrompt }] : []),
         { role: 'user', content: userPrompt },
-      ], true)
+      ]
+      // 轮次事件史：发送即存档本轮快照，供下一轮 {{events_history}}（错误轮也算一轮触发）
+      this.deps.eventsHistory?.push(events)
+
+      const result = await this.deps.session.chat(messages, true)
 
       const silentCall = result.toolCalls.find((c) => c.name === 'stay_silent')
       const outputs = collectOutputs(result.toolCalls)
@@ -169,8 +191,9 @@ export class CognitionEngine {
         source: req.source,
         reason: req.reason,
         decision,
-        eventsCount: req.events.length,
-        systemPrompt,
+        eventsCount: events.length,
+        // 记录实际发送的完整 instructions（system + assist 经网关拼接），与模型所见一致
+        systemPrompt: assistPrompt ? `${systemPrompt}\n\n${assistPrompt}` : systemPrompt,
         userPrompt,
         model: this.deps.gateway.getActiveModelLabel(),
         response: result.content,

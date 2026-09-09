@@ -4,7 +4,7 @@ import * as path from 'path'
 import { pathToFileURL } from 'url'
 import type { AudioConfig, TTSConfig } from '../config'
 import type { CppClient } from '../cpp/client'
-import { synthesize, splitSpeech, TtsError } from './client'
+import { synthesize, splitSpeech, TtsError, type TtsChannelProfile } from './client'
 
 const MIN_ENDED_MS = 1500
 const EXTRA_ENDED_MS = 1500
@@ -18,6 +18,8 @@ const LEFTOVER_GRACE_MS = 60 * 60_000
 
 export interface TtsEngineDeps {
   getTts: () => TTSConfig
+  /** 当前启用渠道；null = 未配置任何渠道（试听可经 speak 的 override 传入档案） */
+  getActiveChannel: () => { name: string; profile: TtsChannelProfile } | null
   getAudio: () => AudioConfig
   cpp: CppClient
   broadcast: (method: string, params: unknown) => void
@@ -31,7 +33,7 @@ export interface TtsState {
 }
 
 export class TtsEngine {
-  private queue: string[] = []
+  private queue: Array<{ text: string; profile?: TtsChannelProfile }> = []
   private running = false
   private lastText = ''
   private lastError = ''
@@ -53,9 +55,18 @@ export class TtsEngine {
     }
   }
 
-  speak(text: string): { queued: number } {
-    const parts = splitSpeech(text)
-    this.queue.push(...parts)
+  /** 加入语音队列；override 指定渠道档案（试听某渠道用），缺省用当前启用渠道 */
+  speak(text: string, override?: TtsChannelProfile): { queued: number } {
+    const active = override ? { profile: override } : this.deps.getActiveChannel()
+    if (!active) {
+      const message = '未配置 TTS 渠道：请在「TTS 渠道」面板新建并启用一条渠道'
+      this.lastError = message
+      this.deps.broadcast('tts.error', { message, text })
+      return { queued: 0 }
+    }
+    const parts = splitSpeech(text, active.profile.maxTextLength || 200)
+    if (!parts.length) return { queued: this.queue.length }
+    this.queue.push(...parts.map((text2) => ({ text: text2, profile: override })))
     this.deps.broadcast('tts.queued', { count: parts.length, text })
     void this.pump()
     return { queued: this.queue.length }
@@ -107,10 +118,10 @@ export class TtsEngine {
       if (now >= expiresAt) this.deleteTempFile(file)
     }
 
-    // 进程崩溃残留：按文件名前缀 + mtime 扫描系统临时目录
+    // 进程崩溃残留：按文件名前缀 + mtime 扫描系统临时目录（扩展名随渠道格式，不再限定 .mp3）
     try {
       for (const name of fs.readdirSync(os.tmpdir())) {
-        if (!name.startsWith(TEMP_FILE_PREFIX) || !name.endsWith('.mp3')) continue
+        if (!name.startsWith(TEMP_FILE_PREFIX)) continue
         const file = path.join(os.tmpdir(), name)
         try {
           const stat = fs.statSync(file)
@@ -144,7 +155,7 @@ export class TtsEngine {
         // stop() 之后不再消费队列（stop 已清空队列，此处防御竞态追加）
         if (epoch !== this.epoch) break
         const next = this.queue.shift()!
-        await this.playOne(next, epoch)
+        await this.playOne(next.text, epoch, next.profile)
       }
     } finally {
       this.running = false
@@ -152,14 +163,18 @@ export class TtsEngine {
     }
   }
 
-  private async playOne(text: string, epoch: number): Promise<void> {
+  private async playOne(text: string, epoch: number, override?: TtsChannelProfile): Promise<void> {
     this.lastText = text
     try {
-      const result = await synthesize(text, this.deps.getTts())
+      const channel = override ? { profile: override } : this.deps.getActiveChannel()
+      if (!channel) throw new TtsError('未配置 TTS 渠道（在「TTS 渠道」面板新建并启用）')
+      const result = await synthesize(text, channel.profile)
       // stop() 后丢弃过期合成结果，避免旧句在停止之后仍然开播
       if (epoch !== this.epoch) return
       const audio = this.deps.getAudio()
-      const file = path.join(os.tmpdir(), `${TEMP_FILE_PREFIX}${Date.now()}.mp3`)
+      // 扩展名跟随渠道音频格式（wav 渠道写 .mp3 会让播放器 SourceReader 解析失败）
+      const ext = (result.format || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3'
+      const file = path.join(os.tmpdir(), `${TEMP_FILE_PREFIX}${Date.now()}.${ext}`)
       fs.writeFileSync(file, result.audio)
       const ttlMs = this.tempTtlMs()
       this.tempFiles.set(file, Date.now() + Math.max(ttlMs, SWEEP_INTERVAL_MS))

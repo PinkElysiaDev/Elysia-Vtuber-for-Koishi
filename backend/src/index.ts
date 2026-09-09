@@ -18,6 +18,7 @@ import { ContextBuilder, isFeedIncluded } from './core/context'
 import { CommandSystem } from './core/commands'
 import { InstantEngine } from './core/instant'
 import { SelfMemory } from './core/memory'
+import { EventsHistoryStore } from './core/events-history'
 import { ViewerTable } from './core/viewers'
 import { TraceRecorder } from './core/trace'
 import { isSystemEventKey } from './core/event-catalog'
@@ -49,8 +50,6 @@ import { buildTtsModule } from './modules/tts'
 
 export const VERSION = '0.2.0'
 
-const HISTORY_CONTEXT = 20
-
 class VtuberService {
   config: BackendConfig
   configPath: string
@@ -66,6 +65,8 @@ class VtuberService {
   abilities: Ability[] = []
   /** 短期自我记忆（我最近说过什么） */
   memory = new SelfMemory(20)
+  /** 轮次事件史（前几轮触发时的 events 快照，{{events_history}} 数据源） */
+  eventsHistory = new EventsHistoryStore(50)
   /** 活跃观众表（进入/弹幕/礼物等事件共同维护的在场近似） */
   viewers = new ViewerTable()
   /** LLM 运行日志（每次大脑调用完整留痕） */
@@ -134,6 +135,11 @@ class VtuberService {
     })
     this.ttsEngine = new TtsEngine({
       getTts: () => this.config.tts,
+      getActiveChannel: () => {
+        const name = this.config.tts?.activeChannel ?? ''
+        const profile = name ? this.config.tts.channels?.[name] : undefined
+        return profile ? { name, profile } : null
+      },
       getAudio: () => this.config.audio,
       cpp: this.audioCpp,
       broadcast: (method, params) => this.ws.broadcast('webui', method, params),
@@ -169,8 +175,8 @@ class VtuberService {
       gateway: this.gateway,
       tools: this.tools,
       getSystemPrompt: () => this.config.llm.systemPrompt,
+      getAssistPrompt: () => this.config.llm.assistPrompt,
       getRoomId: () => this.getRoomId(),
-      getHistory: () => this.history.recent(HISTORY_CONTEXT),
       getToolGate: () => this.config.llm.tools ?? {},
     })
     // ===== 行为循环装配：记忆/观众表/运行日志/上下文/认知/指令/即时规则/合并器 =====
@@ -186,23 +192,17 @@ class VtuberService {
     this.cognition = new CognitionEngine({
       session: this.session,
       gateway: this.gateway,
-      context: this.context,
       trace: this.trace,
       getSystemPrompt: () => this.config.llm.systemPrompt,
+      getAssistPrompt: () => this.config.llm.assistPrompt,
+      getUserPrompt: () => this.config.llm.userPrompt,
       getRoomId: () => this.getRoomId(),
       getMemory: () => this.memory.format(8),
-      // {{history}}（event history）：按用户设置的来源过滤 + 条数截断
-      getHistory: () => {
-        const settings = this.config.llm.variables?.history
-        const sources = settings?.sources
-        const count = Math.max(1, Math.min(100, Number(settings?.count) || 20))
-        const pool = this.history.recent(Math.max(count * 3, 60))
-        const filtered = pool.filter((event) => {
-          if (String(event.type).startsWith('system.')) return sources ? sources.system !== false : true
-          return sources ? sources[event.type as keyof typeof sources] !== false : true
-        })
-        return filtered.slice(-count)
-      },
+      // {{events_history}}：轮次事件史（前几轮触发快照）+ 展示轮数设置
+      eventsHistory: this.eventsHistory,
+      getEventsHistoryRounds: () => this.config.llm.variables?.eventsHistory?.rounds ?? 5,
+      // 单轮发送事件上限（保最新）
+      getMaxEvents: () => this.config.behavior.feed.maxEvents,
       // {{state.xxx}} 后端状态变量
       getBackendState: () => {
         const jb = this.jukebox.getState()
@@ -226,7 +226,7 @@ class VtuberService {
       getConfig: () => this.config.commands,
       getAbility: (id) => this.abilities.find((a) => a.id === id),
       expand: (template, event, extra) => expandTemplate(template, {
-        events: [event], history: [], roomId: this.getRoomId(), extra,
+        events: [event], roomId: this.getRoomId(), extra,
       }),
       run: (ability, args, event) => this.runAbility(ability.id, args, event),
       reply: (text) => { void this.speakOut([{ method: 'danmaku', text }]) },
@@ -240,12 +240,11 @@ class VtuberService {
       getConfig: () => this.config.instant,
       getRoomId: () => this.getRoomId(),
       route: async (segments) => this.speakOut(segments),
-      onLlm: (event, directive, ruleName) => {
+      onLlm: (events, ruleName) => {
         void this.cognition.request({
           source: 'instant',
           reason: `即时应对「${ruleName}」插队`,
-          events: [event],
-          directive,
+          events,
           priority: 0,
         })
       },
@@ -620,10 +619,11 @@ class VtuberService {
       },
       getTts: () => {
         const state = this.ttsEngine.getState()
+        const active = this.config.tts?.activeChannel ?? ''
         return {
           speaking: state.speaking,
           queued: state.queued,
-          configured: Boolean(this.config.tts.appId && this.config.tts.token),
+          configured: Boolean(active && this.config.tts.channels?.[active]),
         }
       },
       getBehavior: () => ({
@@ -699,7 +699,11 @@ class VtuberService {
 
     this.ws.handlers.registerAll(buildJukeboxModule(this.jukebox))
     this.ws.handlers.registerAll(buildMusicLoginModule(this.loginManager))
-    this.ws.handlers.registerAll(buildTtsModule(this.ttsEngine, this.audioCpp, this.jukebox))
+    this.ws.handlers.registerAll(buildTtsModule(this.ttsEngine, this.audioCpp, this.jukebox, {
+      getConfig: () => this.config,
+      configPath: this.configPath,
+      gateway: this.gateway,
+    }))
     this.ws.handlers.registerAll(buildCppModule(this.audioCpp, this.live2dCpp))
     this.ws.handlers.registerAll(buildLive2dModule({
       cpp: this.live2dCpp,
@@ -713,6 +717,8 @@ class VtuberService {
       getToolGate: () => this.config.llm.tools ?? {},
       trace: this.trace,
       getActiveModelLabel: () => this.gateway.getActiveModelLabel(),
+      eventsHistory: this.eventsHistory,
+      getEventsHistoryRounds: () => this.config.llm.variables?.eventsHistory?.rounds ?? 5,
     }))
 
     this.ws.handlers.registerAll(buildBehaviorModule({
@@ -726,7 +732,10 @@ class VtuberService {
       getJukeboxSources: () => this.jukebox.sources(),
       getFeedConfig: () => this.config.behavior.feed,
       getSystemPrompt: () => this.config.llm.systemPrompt,
+      getAssistPrompt: () => this.config.llm.assistPrompt,
       getRoomId: () => this.getRoomId(),
+      eventsHistory: this.eventsHistory,
+      getEventsHistoryRounds: () => this.config.llm.variables?.eventsHistory?.rounds ?? 5,
     }))
 
     this.bus.on('event', (e) => {

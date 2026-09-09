@@ -3,8 +3,8 @@ import type { VariableSettings } from '../config'
 import { catalogLabel } from './event-catalog'
 
 export interface VariableContext {
+  /** 本轮触发的事件集（{{events}} 主通道：批量=批内事件，即时=事件+指令事件） */
   events: StandardEvent[]
-  history: StandardEvent[]
   roomId: string
   extra?: Record<string, unknown>
   /** 覆盖 {{now}} 的预格式化文本（按用户设置生成；缺省用默认格式） */
@@ -99,6 +99,8 @@ export function describeEvent(event: StandardEvent): { label: string; text: stri
       // send-text：sent=0 说明全部通道被跳过（禁用/限流），不能报"已回复"
       return { label: '即时应对', text: sent > 0 ? `${base}自动回复: ${data.text ?? ''}` : `${base}回复被跳过（${skipped} 个通道未发出）: ${data.text ?? ''}` }
     }
+    case 'system.directive':
+      return { label: '指令', text: String(data.content ?? '') }
     default: {
       // 未登记类型：目录标签兜底 + JSON 明细
       const label = catalogLabel(event.type)
@@ -137,8 +139,17 @@ function resolveToken(token: string, ctx: VariableContext): unknown {
   if (token === 'now:iso') return new Date().toISOString()
   if (token === 'roomId') return ctx.roomId
   if (token === 'eventCount') return ctx.events.length
-  if (token === 'events') return formatEvents(ctx.events)
-  if (token === 'history') return formatEvents(ctx.history)
+  if (token === 'events') {
+    // events_text：{{events}} 展开文本的直接覆盖（playground 测试输入 = 模拟的直播间输入块）
+    const override = (ctx.extra as { events_text?: unknown } | undefined)?.events_text
+    if (typeof override === 'string' && override) return override
+    return formatEvents(ctx.events)
+  }
+  // {{events_history}}：前 N 轮触发时的 events 快照（cognition 经 extra 注入格式化文本）；
+  // {{history}} 为废弃别名，渲染同一内容，旧提示词不静默失效
+  if (token === 'events_history' || token === 'history') {
+    return (ctx.extra as { events_history?: unknown } | undefined)?.events_history ?? ''
+  }
 
   const last = ctx.events[ctx.events.length - 1]
   if (token === 'type') return last?.type ?? ''
@@ -251,6 +262,9 @@ export function eventVariables(event: StandardEvent, match?: RegExpMatchArray | 
         message: String(data.message ?? ''),
       }
       break
+    case 'system.directive':
+      extra.content = String(data.content ?? '')
+      break
     default:
       break
   }
@@ -266,7 +280,6 @@ export function expandCtxFor(
 ): VariableContext {
   return {
     events: [event],
-    history: [event],
     roomId,
     extra: { ...eventVariables(event, match), ...extraVars },
   }

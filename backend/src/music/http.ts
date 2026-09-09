@@ -56,6 +56,52 @@ export function httpGet(url: string, headers?: Record<string, string>, timeoutMs
   return httpRequest(url, { headers, timeoutMs })
 }
 
+export interface HttpRawResponse {
+  status: number
+  url: string
+  headers: Record<string, string>
+  contentType: string
+  /** 响应体的原始字节（TTS 二进制音频 / 需自行解码的 JSON 均用它） */
+  buffer: Buffer
+  /** 把响应体按 UTF-8 取前 max 字符（错误提示用；二进制内容无意义） */
+  textSnippet(max?: number): string
+}
+
+/** 与 httpRequest 同构，但走 arrayBuffer 保留二进制（httpRequest 的 res.text() 会破坏音频字节） */
+export async function httpRequestRaw(url: string, options: {
+  method?: string
+  headers?: Record<string, string>
+  body?: string | Buffer
+  timeoutMs?: number
+} = {}): Promise<HttpRawResponse> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 8000)
+  try {
+    const res = await fetch(url, {
+      method: options.method ?? 'GET',
+      headers: options.headers,
+      body: options.body,
+      signal: controller.signal,
+      redirect: 'follow',
+    } as RequestInit)
+    const buffer = Buffer.from(await res.arrayBuffer())
+    const headers: Record<string, string> = {}
+    res.headers.forEach((value, key) => { headers[key.toLowerCase()] = value })
+    return {
+      status: res.status,
+      url: res.url,
+      headers,
+      contentType: headers['content-type'] ?? '',
+      buffer,
+      textSnippet(max = 160) {
+        return buffer.toString('utf-8', 0, Math.min(buffer.length, max * 3)).replace(/\s+/g, ' ').slice(0, max)
+      },
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function firstNonEmpty(...values: Array<string | undefined | null>): string {
   for (const value of values) {
     const text = String(value ?? '').trim()

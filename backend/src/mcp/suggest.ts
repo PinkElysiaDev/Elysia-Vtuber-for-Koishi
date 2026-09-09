@@ -42,7 +42,7 @@ const DOCS_FETCH_TIMEOUT_MS = 15000
 const DOCS_MAX_BYTES = 512 * 1024
 
 /** 抓取文档 URL 并粗提取文本（剥 script/style 与标签）。失败抛错由 RPC 层转错误响应。 */
-async function fetchDocsText(url: string): Promise<string> {
+export async function fetchDocsText(url: string): Promise<string> {
   const res = await fetch(url, {
     headers: { accept: 'text/html,application/json,text/plain,*/*', 'user-agent': 'vtuber-backend-mcp-suggest/0.2' },
     signal: AbortSignal.timeout(DOCS_FETCH_TIMEOUT_MS),

@@ -38,6 +38,19 @@ export const KNOWN_EVENT_TYPES = [
   'online', 'watchedChange',
 ] as const
 
+/**
+ * 定向指令事件（system.directive）：SC 即时规则 / 手动唤醒等定向触发的指令文本事件化，
+ * 与触发事件一起进本轮 {{events}}，模型据此优先处理。data.content 使 {{content}} 自然命中。
+ */
+export function makeDirectiveEvent(roomId: string, text: string): StandardEvent {
+  return {
+    type: 'system.directive',
+    timestamp: Date.now(),
+    roomId,
+    data: { content: text },
+  }
+}
+
 export function buildEventModule(deps: EventReceiverDeps): Record<string, RpcHandler> {
   const passesFilter = (event: StandardEvent): boolean => {
     const cfg = deps.getConfig()

@@ -58,8 +58,14 @@
 | `jukebox.previous` | 上一首（从播放记录重播最近一曲） |
 | `jukebox.playNow` | `{ songId \| keyword, source?, title? }` 立即播放（插队首并切歌） |
 | `jukebox.history.list` | 播放记录（最新在前；开播广播 `jukebox.history`） |
-| `tts.speak` | `{ text }` |
+| `tts.speak` | `{ text }`（无启用渠道时报错引导） |
 | `tts.stop` / `tts.status` | 停朗读 / 队列状态 |
+| `tts.channels.list` | 渠道注册表 `{ channels: [{name, ...档案}], activeChannel }` |
+| `tts.channels.upsert` | `{ name, profile }` 新建/覆盖渠道档案（校验 URL 模板与 bodyTemplate JSON） |
+| `tts.channels.remove` / `tts.channels.activate` | 删除 / 启用切换（空名 = 停用） |
+| `tts.presets.list` | 预设库（火山/OpenAI 兼容/GPT-SoVITS/Fish/MiniMax/CosyVoice/百炼/ElevenLabs/自定义）含变量文档 |
+| `tts.channels.test` | `{ name?, text?, play? }` 用指定渠道合成测试（play=true 走引擎试听） |
+| `tts.channel.suggest` | `{ mode: url/text/images, ... }` AI 解析厂商文档生成渠道模板建议（仅建议不落盘，密钥以 `{{apiKey}}` 占位） |
 | `audio.devices` | 需 C++ |
 | `cpp.status` / `start` / `stop` / `restart` | 执行器进程 |
 | `cpp.call` | `{ method, args }` 透传到 C++ |
@@ -73,8 +79,8 @@
 | `instant.schema` | 即时应对的条件矩阵与变量矩阵（前端动态渲染的单一来源） |
 | `behavior.catalog` | 事件目录（直播间 + 系统后台事件，含标签/描述/默认入清单开关/示例） |
 | `feed.preview` | `{ include?, maxEvents? }` → 清单**纯样式示例**预览（每个开启类型一条内置示例，不含真实事件；接受未保存配置实时预览，`sample: true` 标记） |
-| `prompt.preview` | `{ directive? }` → 完整 Prompt 预演（system + user 全文，不调用模型） |
-| `cognition.fire` | `{ directive?, events? }` 手动唤醒大脑；返回 `{ ok, result:{ decision, outputs, ... }, durationMs }` |
+| `prompt.preview` | `{}` → 完整 Prompt 预演（system + assist + user 全文，不调用模型） |
+| `cognition.fire` | `{ directive?, events? }` 手动唤醒大脑（directive 事件化为 system.directive 进本轮 events）；返回 `{ ok, result:{ decision, outputs, ... }, durationMs }` |
 | `batcher.pending` | 合并器当前批 `{ count, quietInMs, maxWaitInMs }` |
 | `behavior.status` | 行为观测：当前批/触发统计/活跃观众/在线真值/记忆条数/认知队列与计数 |
 | `trace.list` | `{ limit?, offset?, source? }` → 运行日志（含两端 prompt、回复、工具调用、决策、耗时） |
@@ -142,13 +148,21 @@ C++ → Node：`player.ended` `{ channel }`。
 
 LLM 网关（四协议请求/解码）与 AI 文档解析均构建在 `@elysia-ai/request-kit` 之上：该包分层自举（请求构造层 → 基于 @elysia-ai 协议包的 LLM 层 → 文档提取层），源码见 `external/request-kit`。
 
+## 提示词体系（system / assist / user 三段式）
+
+`llm.systemPrompt`（系统提示词）：人设与核心规则，作为首条 system 消息发送。
+`llm.assistPrompt`（辅助提示词）：非空时作为第二条 system 消息拼接在系统提示词之后（补充规范、few-shot 示例等）；网关层将多条 system 消息合并为 instructions（`\n\n` 连接，四协议通用）。
+`llm.userPrompt`（用户提示词模板）：渲染发给模型的 user 消息；留空 = 内置默认模板 `=== 直播间实时状况（最新在最下） ===\n{{events}}`。支持全部提示词变量。
+
+定向指令（即时应对 llm 动作的 directive / 手动唤醒输入）已事件化为 `system.directive` 事件：与触发事件一起进入本轮 `{{events}}`，模型据此优先处理；不再以独立参数或【指令】前置块注入。
+
 ## 提示词变量与事件变量矩阵
 
-**通用**：`{{roomId}}` `{{now:iso}}` `{{memory}}`（自我记忆：你最近说过的话，防重复感谢/玩梗）；`{{now}}` 支持设置（详细程度/时区/自定义模板 YYYY MM DD HH mm ss）；`{{history}}`（event history）支持设置（事件来源勾选 + 条目数量，`llm.variables.history`）。
+**通用**：`{{roomId}}` `{{now:iso}}` `{{memory}}`（自我记忆：你最近说过的话，防重复感谢/玩梗）；`{{now}}` 支持设置（详细程度/时区/自定义模板 YYYY MM DD HH mm ss）；`{{events_history}}`（轮次事件史：前 N 轮触发时的 events 快照，`llm.variables.eventsHistory.rounds` 配置轮数，默认 5；`{{history}}` 为其废弃别名）。
 
 **事件信息（最近一条事件）**：`{{user.uid}}` `{{user.name}}` `{{user.fansMedal.name}}` `{{user.fansMedal.level}}` `{{user.guardLevel}}` `{{type}}` `{{content}}` `{{gift.*}}` `{{sc.*}}` `{{song.*}}` 等（与即时应对变量矩阵同源）。
 
-**事件清单（由触发器决定）**：`{{events}}`（本次合并触发的清单块）`{{eventCount}}`。
+**事件清单（{{events}} = 直播间对模型的输入主通道）**：批量触发=批内事件；即时应对=事件+指令事件；手动唤醒=指令事件。`{{eventCount}}` 为本轮条数。进批过滤由触发器面板「进批事件过滤」控制（`behavior.feed.include`）；单轮发送上限 `behavior.feed.maxEvents`（超出保最新）。
 
 **后端状态**：`{{state.jukebox.playing}}` `{{state.jukebox.queue}}` `{{state.jukebox.running}}` `{{state.live2d.model}}` `{{state.live2d.connected}}`。
 

@@ -48,7 +48,9 @@ async function main() {
   })
   await rpc(ws, 1, 'peer.declare', { kind: 'webui' })
   const schema = await rpc(ws, 2, 'config.schema')
-  assert(schema.find((s) => s.key === 'tts').fields['tts.baseURL'], 'tts.baseURL missing in schema')
+  assert(!schema.some((s) => s.key === 'tts'), 'tts should live in dedicated pane, not settings hub schema');
+  const presets = await rpc(ws, 8, 'tts.presets.list');
+  assert(presets.presets.length >= 9, 'tts.presets.list should expose preset library')
   const status = await rpc(ws, 3, 'system.status')
   assert(status.tts, 'system.status.tts missing')
   const tts = await rpc(ws, 4, 'tts.status')

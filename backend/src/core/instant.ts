@@ -7,6 +7,7 @@
  */
 import type { InstantCondition, InstantConfig, InstantItem } from '../config'
 import type { StandardEvent } from '../modules/events'
+import { makeDirectiveEvent } from '../modules/events'
 import { expandArgs, expandTemplate, expandCtxFor } from './variables'
 
 export interface InstantDeps {
@@ -14,8 +15,8 @@ export interface InstantDeps {
   getRoomId: () => string
   /** send-text 出口（service：OutputRouter + 记忆）；返回实际发送结果（sent/skipped） */
   route: (segments: Array<{ method: string; text: string }>) => Promise<{ sent: number; skipped: number } | void>
-  /** llm：交给大脑插队处理 */
-  onLlm: (event: StandardEvent, directive: string | undefined, ruleName: string) => void
+  /** llm：交给大脑插队处理（事件 + 可选指令事件，全部走 {{events}} 主通道） */
+  onLlm: (events: StandardEvent[], ruleName: string) => void
   /** run-ability 执行体（经 ToolRegistry，与指令/LLM 工具同一路径） */
   runAbility: (ability: string, args: Record<string, unknown>) => Promise<{ ok: boolean; message: string }>
   /** 写入清单 system.instant.sent */
@@ -374,7 +375,12 @@ export class InstantEngine {
       if (item.announceToFeed !== false) {
         this.deps.emit({ rule: item.name, action: 'llm' }, event)
       }
-      this.deps.onLlm(event, action.directive?.trim() || undefined, item.name)
+      // 定向指令事件化：与触发事件一起进本轮 {{events}}，模型据此优先处理
+      const directive = action.directive?.trim() || ''
+      const events = directive
+        ? [event, makeDirectiveEvent(this.deps.getRoomId(), directive)]
+        : [event]
+      this.deps.onLlm(events, item.name)
       return
     }
 

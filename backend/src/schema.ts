@@ -87,6 +87,7 @@ export function buildConfigSchema(): SectionSchema[] {
     },
     // 事件接收 / 事件上下文 / 合并策略 / 即时应对 → 「触发器」专用面板（pane-trigger）
     // 弹幕指令 → 「指令」专用面板（pane-commands）
+    // TTS → 「TTS 渠道」专用面板（pane-ttschannels，请求模板档案注册表）
     {
       key: 'dataRetention',
       title: '数据持久化',
@@ -96,38 +97,6 @@ export function buildConfigSchema(): SectionSchema[] {
         'dataRetention.eventHistoryDays': { type: 'number', label: '事件历史保留(天)', description: 'SQLite 中直播事件历史的保留天数，0 = 永久保留', min: 0, default: 30 },
         'dataRetention.llmTraceDays': { type: 'number', label: '大脑运行日志保留(天)', description: '每次模型调用的完整留痕保留天数，0 = 永久保留', min: 0, default: 7 },
         'dataRetention.frontendLogMax': { type: 'number', label: '前端事件日志上限(条)', description: 'WebUI 事件流面板最多显示的条数（仅影响显示，不影响存储）', min: 50, default: 200 },
-      },
-    },
-    {
-      key: 'tts',
-      title: '语音合成',
-      description: 'TTS 合成参数（火山 / 克隆）；输出设备与音量在「音频中枢路由」面板',
-      fields: {
-        'tts.provider': {
-          type: 'select',
-          label: '服务',
-          options: [
-            { label: '火山方舟 TTS', value: 'volcengine' },
-            { label: '音色克隆', value: 'clone' },
-          ],
-          default: d.tts.provider,
-        },
-        'tts.baseURL': { type: 'string', label: '接口地址', default: d.tts.baseURL },
-        'tts.appId': { type: 'string', label: 'App ID', default: d.tts.appId },
-        'tts.token': { type: 'password', label: 'Token', default: d.tts.token },
-        'tts.cluster': { type: 'string', label: 'Cluster', default: d.tts.cluster },
-        'tts.voiceType': { type: 'string', label: '音色 ID', default: d.tts.voiceType },
-        'tts.voiceId': { type: 'string', label: '克隆音色 ID', default: d.tts.voiceId },
-        'tts.speed': { type: 'number', label: '语速', min: 0.5, max: 2, default: 1 },
-        'tts.volume': { type: 'number', label: '音量', min: 0, max: 2, default: 1 },
-        'tts.pitch': { type: 'number', label: '音调', min: 0.5, max: 2, default: 1 },
-        'tts.tempFileTtlMinutes': {
-          type: 'number',
-          label: '临时音频保留(分钟)',
-          description: 'TTS 合成的临时 mp3 在磁盘上的保留时长，到期自动删除；0 = 播完立即删除',
-          min: 0,
-          default: 30,
-        },
       },
     },
     {

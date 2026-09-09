@@ -1,5 +1,5 @@
 /**
- * E2E：LLM 网关（request-kit chatCanonical 薄适配）——mock OpenAI/Anthropic 服务器，
+ * E2E：LLM 网关（request-kit chatMaheshvara 薄适配）——mock OpenAI/Anthropic 服务器，
  * 经 llm.chat 走通 agent 循环：第一轮返回 tool_calls → 执行 jukebox_get_queue → 第二轮收敛文本。
  * 运行：npx ts-node tests/e2e-llm-gateway.ts
  */

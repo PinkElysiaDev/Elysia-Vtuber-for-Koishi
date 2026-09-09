@@ -7,6 +7,8 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { defaultIncludeMap } from './core/event-catalog'
+import { presetProfile } from './tts/presets'
+import type { TtsChannelProfile } from './tts/channel'
 
 // ============ 类型定义 ============
 
@@ -176,7 +178,7 @@ export interface InstantConfig {
   items: InstantItem[]
 }
 
-/** 思考/推理开关：anthropic/gemini 映射 canonical.thinking，openai 系映射 canonical.reasoning.effort */
+/** 思考/推理开关：anthropic/gemini 映射 maheshvara.thinking，openai 系映射 maheshvara.reasoning.effort */
 export interface LlmThinkingConfig {
   enabled: boolean
   effort?: string
@@ -184,22 +186,9 @@ export interface LlmThinkingConfig {
 
 /** 可设置提示词变量的设置（PROMPT STUDIO 变量参考「⚙设置」维护） */
 export interface VariableSettings {
-  /** {{history}}（event history）：进入变量的历史事件来源与条数 */
-  history: {
-    count: number
-    sources: {
-      danmaku: boolean
-      gift: boolean
-      superchat: boolean
-      enter: boolean
-      follow: boolean
-      like: boolean
-      guard: boolean
-      liveStart: boolean
-      liveEnd: boolean
-      /** system.* 后台事件 */
-      system: boolean
-    }
+  /** {{events_history}}：每次认知触发后暂存本轮 events 快照的轮数 */
+  eventsHistory: {
+    rounds: number
   }
   /** {{now}}：详细程度 / 时区 / 自定义模板（模板优先，支持 YYYY MM DD HH mm ss 占位） */
   now: {
@@ -241,6 +230,10 @@ export interface LLMConfig {
   timeoutMs: number
   /** 系统提示词，支持 {{events}} / {{user}} / {{content}} / {{roomId}} 等变量 */
   systemPrompt: string
+  /** 辅助提示词：非空时作为第二条 system 消息拼接在 systemPrompt 之后；支持同 systemPrompt 的变量 */
+  assistPrompt: string
+  /** 用户提示词模板：渲染 user 消息；空 = 内置默认格式（直播间实时状况 + {{events}}）。支持全部变量 */
+  userPrompt: string
   /** 工具加载开关：name → false 表示不暴露给模型；缺失 = 启用（提示词工坊「工具加载管理」维护） */
   tools: Record<string, boolean>
   /**
@@ -250,7 +243,7 @@ export interface LLMConfig {
   mcpServers: Record<string, { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; enabled?: boolean }>
   /** 内联默认模型的思考开关 */
   thinking: LlmThinkingConfig
-  /** 可设置变量的设置（{{history}} / {{now}}） */
+  /** 可设置提示词变量的设置（{{events_history}} / {{now}}） */
   variables: VariableSettings
   /** 多模型注册表：name → 档案（LLM MODELS 面板维护） */
   models: Record<string, LlmModelProfile>
@@ -259,17 +252,10 @@ export interface LLMConfig {
 }
 
 export interface TTSConfig {
-  provider: 'volcengine' | 'clone'
-  baseURL: string
-  appId: string
-  token: string
-  cluster: string
-  voiceType: string
-  speed: number
-  volume: number
-  pitch: number
-  /** 音色克隆参数 */
-  voiceId: string
+  /** TTS 渠道注册表：name → 请求模板档案（「TTS 渠道」面板维护） */
+  channels: Record<string, TtsChannelProfile>
+  /** 当前启用的注册表键；空 = 未配置（语音输出静默失败并广播 tts.error） */
+  activeChannel: string
   /** 临时音频文件保留时长（分钟），0 = 播完立即删除 */
   tempFileTtlMinutes: number
 }
@@ -580,13 +566,7 @@ export function defaultConfig(): BackendConfig {
       mcpServers: {},
       thinking: { enabled: false },
       variables: {
-        history: {
-          count: 20,
-          sources: {
-            danmaku: true, gift: true, superchat: true, enter: true, follow: true,
-            like: false, guard: true, liveStart: true, liveEnd: true, system: true,
-          },
-        },
+        eventsHistory: { rounds: 5 },
         now: { detail: 'datetime', timezone: 'local', offsetHours: 0, template: '' },
       },
       models: {},
@@ -607,18 +587,12 @@ export function defaultConfig(): BackendConfig {
         '可用 Live2D 工具：live2d_expression / live2d_motion / live2d_transform / live2d_status。',
         '可用点歌工具：jukebox_search_song / jukebox_add_song / jukebox_skip_song / jukebox_get_queue / jukebox_get_current_song。搜索与点歌可带 source 指定渠道：kuwo / kugou / migu / bilivideo / netease / qq（netease、qq 需扫码登录后才可用），不指定则用默认渠道。',
       ].join('\n'),
+      assistPrompt: '',
+      userPrompt: '',
     },
     tts: {
-      provider: 'volcengine',
-      baseURL: 'https://openspeech.bytedance.com',
-      appId: '',
-      token: '',
-      cluster: 'volcano_tts',
-      voiceType: 'zh_female_qingxin',
-      speed: 1,
-      volume: 1,
-      pitch: 1,
-      voiceId: '',
+      channels: {},
+      activeChannel: '',
       tempFileTtlMinutes: 30,
     },
     output: {
@@ -885,6 +859,37 @@ export function loadConfig(configPath = 'backend-config.json'): BackendConfig {
     }
     if (userBehavior && 'rulesAppendix' in userBehavior) {
       delete (userBehavior as Record<string, unknown>).rulesAppendix
+    }
+    // 迁移：旧版扁平 TTS 配置（provider: volcengine|clone + 平铺字段）→ 渠道注册表（默认音色）
+    const userTts = user.tts as Record<string, unknown> | undefined
+    const ttsLegacyKeys = ['provider', 'baseURL', 'appId', 'token', 'cluster', 'voiceType', 'voiceId', 'speed', 'volume', 'pitch']
+    if (userTts && !userTts.channels && ttsLegacyKeys.some((key) => key in userTts)) {
+      const provider = String(userTts.provider ?? 'volcengine') === 'clone' ? 'custom' : 'volcengine'
+      const profile = presetProfile(provider) as TtsChannelProfile | undefined
+      if (profile) {
+        const num = (key: string, fallback: number): number => {
+          const value = Number(userTts[key])
+          return Number.isFinite(value) && value > 0 ? value : fallback
+        }
+        profile.speed = num('speed', 1)
+        profile.volume = num('volume', 1)
+        profile.pitch = num('pitch', 1)
+        if (provider === 'volcengine') {
+          profile.customVars.appId = String(userTts.appId ?? '')
+          profile.customVars.token = String(userTts.token ?? '')
+          profile.customVars.cluster = String(userTts.cluster ?? '') || 'volcano_tts'
+          if (userTts.baseURL) profile.customVars.baseURL = String(userTts.baseURL)
+          profile.voice = String(userTts.voiceType ?? '')
+        } else {
+          if (userTts.baseURL) profile.customVars.baseURL = String(userTts.baseURL)
+          if (userTts.token) profile.customVars.token = String(userTts.token)
+          profile.voice = String(userTts.voiceId ?? '')
+        }
+        userTts.channels = { '默认音色': profile }
+        userTts.activeChannel = '默认音色'
+        console.log(`[config] TTS 配置已迁移为渠道注册表（${provider} 预设）：默认音色`)
+      }
+      for (const key of ttsLegacyKeys) delete userTts[key]
     }
     return deepMerge(defaults, user)
   } catch (err: any) {

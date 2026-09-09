@@ -123,6 +123,10 @@ export const EVENT_CATALOG: CatalogEntry[] = [
     key: 'system.instant.sent', group: 'system', label: '即时回复', description: '即时规则按模板直接发送了回复（不经过模型）', defaultInclude: true,
     sample: () => sampleEvent('system.instant.sent', { rule: '入场欢迎', userName: '阿伟', action: 'template-reply', text: '欢迎 阿伟 进入直播间~' }, viewer('阿伟', '10011', 6)),
   },
+  {
+    key: 'system.directive', group: 'system', label: '定向指令', description: '即时规则 llm 动作 / 手动唤醒附带的定向指令（进本轮 events，模型优先处理）', defaultInclude: false,
+    sample: () => sampleEvent('system.directive', { content: '收到了醒目留言，请优先真诚回应并致谢。' }),
+  },
 ]
 
 const KEY_SET = new Set(EVENT_CATALOG.map((e) => e.key))

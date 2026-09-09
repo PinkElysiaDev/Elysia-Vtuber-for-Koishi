@@ -15,11 +15,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake g++ libboost-system-dev libssl-dev
 
+      # ubuntu-latest 自带 CMake 4.x，拒绝 <3.5 的兼容声明；websocketpp 0.8.2 声明 2.8.8，
+      # 用官方逃生门放行（本地 Windows 走 vendored 头文件路径，不受影响）
       - name: Configure
-        run: cmake -S cpp-backend -B cpp-backend/build
+        run: cmake -S cpp-backend -B cpp-backend/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
       - name: Build
         run: cmake --build cpp-backend/build --parallel
 
       - name: Test
         run: ctest --test-dir cpp-backend/build --output-on-failure
+
+  node:
+    name: Node Backend Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install & Typecheck
+        run: |
+          cd backend
+          npm install
+          npx tsc --noEmit

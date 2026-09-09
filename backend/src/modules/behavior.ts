@@ -9,11 +9,13 @@ import { INSTANT_CONDITION_SCHEMA, INSTANT_VARIABLE_SCHEMA } from '../core/insta
 import type { ContextBuilder } from '../core/context'
 import type { TraceRecorder } from '../core/trace'
 import type { CognitionEngine } from '../llm/cognition'
+import type { EventsHistoryStore } from '../core/events-history'
 import type { AdaptiveBatcher } from '../core/batcher'
 import type { ViewerTable } from '../core/viewers'
 import type { SelfMemory } from '../core/memory'
 import type { Ability } from '../core/abilities'
 import type { StandardEvent } from './events'
+import { makeDirectiveEvent } from './events'
 import { expandTemplate } from '../core/variables'
 
 export interface BehaviorModuleDeps {
@@ -29,7 +31,13 @@ export interface BehaviorModuleDeps {
   getJukeboxSources?: () => string[]
   getFeedConfig: () => FeedConfig
   getSystemPrompt: () => string
+  /** 辅助提示词（prompt.preview 渲染用） */
+  getAssistPrompt?: () => string
   getRoomId: () => string
+  /** 轮次事件史（prompt.preview 渲染 {{events_history}} 用） */
+  eventsHistory?: EventsHistoryStore
+  /** {{events_history}} 展示轮数 */
+  getEventsHistoryRounds?: () => number
 }
 
 export function buildBehaviorModule(deps: BehaviorModuleDeps): Record<string, RpcHandler> {
@@ -69,26 +77,34 @@ export function buildBehaviorModule(deps: BehaviorModuleDeps): Record<string, Rp
       return { lines: result.lines, count: result.count, sample: true }
     },
 
-    /** 完整 prompt 预演：当前配置 + 近期数据渲染 system/user 全文（不调用模型） */
-    'prompt.preview': (params) => {
-      const directive = (params as any)?.directive ? String((params as any).directive) : undefined
-      const ctx = { events: [] as StandardEvent[], history: [], roomId: deps.getRoomId() }
+    /** 完整 prompt 预演：当前配置 + 轮次事件史渲染 system/assist/user 全文（不调用模型） */
+    'prompt.preview': () => {
+      const rounds = Math.max(0, Math.min(50, Number(deps.getEventsHistoryRounds?.() ?? 5) || 0))
+      const ctx = {
+        events: [] as StandardEvent[],
+        roomId: deps.getRoomId(),
+        extra: { events_history: deps.eventsHistory?.format(rounds) ?? '' } as Record<string, unknown>,
+      }
       const system = expandTemplate(deps.getSystemPrompt(), ctx)
-      const user = deps.cognition.buildUserMessage(directive)
-      return { system, user }
+      const assistRaw = (deps.getAssistPrompt?.() ?? '').trim()
+      const assist = assistRaw ? expandTemplate(assistRaw, ctx) : ''
+      const user = deps.cognition.buildUserMessage(ctx)
+      return { system, assist, user }
     },
 
-    /** 手动唤醒大脑（Sandbox / 调试用）：可带定向指令与模拟事件 */
+    /** 手动唤醒大脑（Sandbox / 调试用）：定向指令事件化后与（可选的）模拟事件一起进本轮 events */
     'cognition.fire': async (params) => {
       const rec = (params as any) ?? {}
-      const directive = rec.directive ? String(rec.directive) : undefined
+      const directive = rec.directive ? String(rec.directive).trim() : ''
       const events = Array.isArray(rec.events) ? rec.events as StandardEvent[] : []
+      const fullEvents = directive
+        ? [...events, makeDirectiveEvent(deps.getRoomId(), directive)]
+        : events
       const start = Date.now()
       const result = await deps.cognition.request({
         source: 'manual',
         reason: directive ? `手动触发：${directive.slice(0, 50)}` : '手动触发',
-        events,
-        directive,
+        events: fullEvents,
         priority: 1,
       })
       return { ok: result.decision !== 'error', result, durationMs: Date.now() - start }

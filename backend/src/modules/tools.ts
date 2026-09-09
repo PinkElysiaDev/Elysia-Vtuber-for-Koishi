@@ -3,8 +3,11 @@ import { objectSchema, ToolRegistry } from '../core/tools'
 import type { OutputRouter } from './output'
 import { normalizeSegments } from './output'
 import type { LLMSession } from '../llm/session'
+import { DEFAULT_USER_TEMPLATE, collectOutputs } from '../llm/cognition'
 import type { StandardEvent } from './events'
 import type { TraceRecorder } from '../core/trace'
+import type { EventsHistoryStore } from '../core/events-history'
+import { expandTemplate } from '../core/variables'
 
 // 能力型工具（点歌机/Live2D 全部功能）统一注册于 core/abilities.ts 能力注册表；
 // 此文件只保留认知循环的元工具（send_reply / stay_silent）与运行时 RPC。
@@ -20,6 +23,10 @@ export interface ToolModuleDeps {
   trace?: TraceRecorder
   /** 当前生效模型标识（trace 用） */
   getActiveModelLabel?: () => string
+  /** 轮次事件史（playground 的 {{events_history}} 渲染用） */
+  eventsHistory?: EventsHistoryStore
+  /** {{events_history}} 展示轮数 */
+  getEventsHistoryRounds?: () => number
 }
 
 export function registerBuiltinTools(deps: ToolModuleDeps): void {
@@ -77,40 +84,56 @@ export function buildRuntimeModule(deps: ToolModuleDeps): Record<string, RpcHand
       const rec = (params as any) ?? {}
       const prompt = String(rec.prompt || '你好，向大家做个自我介绍吧！')
       const systemPrompt = rec.systemPrompt ? String(rec.systemPrompt) : undefined
+      const assistPrompt = rec.assistPrompt ? String(rec.assistPrompt).trim() : ''
+      const userPromptTemplate = rec.userPromptTemplate ? String(rec.userPromptTemplate) : ''
       const events = Array.isArray(rec.events) ? rec.events as StandardEvent[] : []
       const useTools = rec.useTools !== false
 
+      // 与真实管线同源的变量上下文：{{events_history}}（真实轮次快照）、{{roomId}} 等
+      const extra: Record<string, unknown> = {}
+      if (deps.eventsHistory) {
+        const rounds = Math.max(0, Math.min(50, Number(deps.getEventsHistoryRounds?.() ?? 5) || 0))
+        extra.events_history = deps.eventsHistory.format(rounds)
+      }
       const ctx = {
         events,
-        history: [],
         roomId: deps.getRoomId(),
+        extra,
       }
 
       const rawSystem = systemPrompt || '你是直播间的 AI VTuber。根据事件用工具互动。'
-      const system = rawSystem.replace(/\{\{roomId\}\}/g, ctx.roomId)
+      const system = expandTemplate(rawSystem, ctx)
+      const assist = assistPrompt ? expandTemplate(assistPrompt, ctx) : ''
+      // 测试输入直接作为 {{events}} 的展开文本（用户测试输入 = 模拟的直播间输入块）
+      const user = expandTemplate(userPromptTemplate || DEFAULT_USER_TEMPLATE, {
+        ...ctx,
+        extra: { ...extra, events_text: prompt },
+      })
 
       const messages = [
         { role: 'system' as const, content: system },
-        { role: 'user' as const, content: prompt },
+        ...(assist ? [{ role: 'system' as const, content: assist }] : []),
+        { role: 'user' as const, content: user },
       ]
 
       const start = Date.now()
       const result = await deps.session.chat(messages, useTools)
       const durationMs = Date.now() - start
+      const outputs = collectOutputs(result.toolCalls)
 
       // playground 也留痕：source=playground，运行日志统一可回看
       deps.trace?.record({
         ts: start,
         source: 'playground',
         reason: 'Playground 试运行',
-        decision: result.toolCalls.some((c) => c.name === 'send_reply') ? 'replied' : 'silent',
+        decision: outputs.length ? 'replied' : 'silent',
         eventsCount: 0,
-        systemPrompt: system,
-        userPrompt: prompt,
+        systemPrompt: assist ? `${system}\n\n${assist}` : system,
+        userPrompt: user,
         model: deps.getActiveModelLabel?.() ?? '',
         response: result.content,
         toolCalls: result.toolCalls,
-        outputs: [],
+        outputs,
         silentReason: '',
         error: '',
         durationMs,
@@ -119,7 +142,11 @@ export function buildRuntimeModule(deps: ToolModuleDeps): Record<string, RpcHand
       return {
         ok: true,
         prompt,
+        user,
         result,
+        outputs,
+        model: deps.getActiveModelLabel?.() ?? '',
+        decision: outputs.length ? 'replied' : 'silent',
         durationMs,
       }
     },

@@ -500,9 +500,9 @@
         <svg><use href="#icon-disc"/></svg>
         <span data-i18n="nav.music">JUKEBOX CONFIG</span>
       </div>
-      <div class="nav-item" data-cfg-section="tts" onclick="selectConfigFromNav('tts')">
+      <div class="nav-item" onclick="switchPane('ttschannels')">
         <svg><use href="#icon-wave"/></svg>
-        <span data-i18n="nav.tts">VOICE SYNTH</span>
+        <span data-i18n="nav.tts">TTS 渠道</span>
       </div>
       <div class="nav-item" onclick="switchPane('sandbox')">
         <svg><use href="#icon-terminal"/></svg>
@@ -963,9 +963,10 @@
             </span>
             <button class="tac-btn tac-btn-sm tac-btn-danger" onclick="stopTts()" data-i18n="audio.interrupt">INTERRUPT SPEECH</button>
           </div>
-          <div style="padding:16px; display:flex; gap:10px;">
-            <input id="ttsTestInput" class="tac-input" data-i18n-holder="audio.testHolder" value="指挥官，作战系统已全面就绪，随时可以出击！">
+          <div style="padding:16px; display:flex; gap:10px; flex-wrap:wrap;">
+            <input id="ttsTestInput" class="tac-input" style="flex:1; min-width:220px;" data-i18n-holder="audio.testHolder" value="指挥官，作战系统已全面就绪，随时可以出击！">
             <button class="tac-btn tac-btn-primary btn-lamp" style="flex-shrink:0;" onclick="synthesizeTestTts()" data-i18n="audio.synthesizeSpeak">SYNTHESIZE & SPEAK</button>
+            <span id="ttsTesterChannelLabel" style="font-size:11px; color:var(--th-text-muted); align-self:center; width:100%;"></span>
           </div>
         </div>
 
@@ -1284,38 +1285,51 @@
 
       <!-- ================= 6. PROMPT STUDIO ================= -->
       <section id="pane-prompt" class="workspace-pane">
-        <div class="tactical-grid-2">
-          <!-- System Prompt Editor -->
-          <div class="tactical-panel hud-corner-brackets">
-            <div class="section-header">
-              <span class="section-title">
-                <svg style="width:14px;height:14px;fill:currentColor;"><use href="#icon-cpu"/></svg>
-                <span data-i18n="prompt.sysTitle">SYSTEM PROMPT ARCHITECTURE</span>
-              </span>
-              <button class="tac-btn tac-btn-sm tac-btn-success" onclick="saveSystemPrompt()" data-i18n="prompt.save">SAVE PROMPT</button>
+        <!-- 提示词架构：system / assist / user 三段垂直堆叠，高度随内容自适应 -->
+        <div class="tactical-panel hud-corner-brackets">
+          <div class="section-header">
+            <span class="section-title">
+              <svg style="width:14px;height:14px;fill:currentColor;"><use href="#icon-cpu"/></svg>
+              <span data-i18n="prompt.sysTitle">SYSTEM PROMPT ARCHITECTURE</span>
+            </span>
+            <button class="tac-btn tac-btn-sm tac-btn-success" onclick="savePrompts()" data-i18n="prompt.saveAll">SAVE ALL PROMPTS</button>
+          </div>
+          <div style="padding:16px; display:flex; flex-direction:column; gap:16px;">
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div class="param-slider-label" style="margin:0;" data-i18n="prompt.sysLabel">① SYSTEM PROMPT · 系统提示词</div>
+              <div style="font-size:11px; color:var(--th-text-muted); line-height:1.4;" data-i18n="prompt.sysHint">人设与核心规则，作为首条 system 消息发送；支持全部提示词变量。</div>
+              <textarea id="systemPromptArea" class="tac-textarea js-prompt-area" data-min="180" style="line-height:1.5; font-family:var(--font-mono);"></textarea>
             </div>
-            <div style="padding:16px; display:flex; flex-direction:column; gap:10px;">
-              <textarea id="systemPromptArea" class="tac-textarea" style="height:280px; line-height:1.5; font-family:var(--font-mono);"></textarea>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div class="param-slider-label" style="margin:0;" data-i18n="prompt.assistLabel">② ASSIST PROMPT · 辅助提示词</div>
+              <div style="font-size:11px; color:var(--th-text-muted); line-height:1.4;" data-i18n="prompt.assistHint">作为第二条 system 消息拼接在系统提示词之后（如补充规范、示例）；留空 = 不启用。</div>
+              <textarea id="assistPromptArea" class="tac-textarea js-prompt-area" data-min="100" style="line-height:1.5; font-family:var(--font-mono);" placeholder="（可选）补充给模型的辅助指令、风格规范或 few-shot 示例…"></textarea>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div class="param-slider-label" style="margin:0;" data-i18n="prompt.userLabel">③ USER PROMPT · 用户提示词模板</div>
+              <div style="font-size:11px; color:var(--th-text-muted); line-height:1.4;" data-i18n="prompt.userHint">渲染发给模型的 user 消息；留空 = 内置默认格式。可用 {{events}}（本轮直播间输入）、{{events_history}}（前几轮快照）等变量。</div>
+              <textarea id="userPromptArea" class="tac-textarea js-prompt-area" data-min="100" style="line-height:1.5; font-family:var(--font-mono);" placeholder="=== 直播间实时状况（最新在最下） ===&#10;{{events}}"></textarea>
             </div>
           </div>
+        </div>
 
-          <!-- Prompt Playground -->
-          <div class="tactical-panel hud-corner-brackets">
-            <div class="section-header">
-              <span class="section-title">
-                <svg style="width:14px;height:14px;fill:currentColor;"><use href="#icon-terminal"/></svg>
-                <span data-i18n="prompt.pgTitle">LLM PLAYGROUND & TOOL TRACER</span>
-              </span>
-              <button class="tac-btn tac-btn-sm tac-btn-primary btn-lamp" onclick="runPlayground()" data-i18n="prompt.runInfer">RUN INFERENCE</button>
-            </div>
-            <div style="padding:16px; display:flex; flex-direction:column; gap:10px;">
-              <label class="param-slider-label" data-i18n="prompt.userInput">USER BENCHMARK INPUT</label>
-              <input id="pgUserInput" class="tac-input" value="直播间观众送了你一个小心心，请用活泼的语气回复！">
+        <!-- LLM 效果测试：独立卡片（与提示词编辑分离，试算不干扰编辑） -->
+        <div class="tactical-panel hud-corner-brackets" style="margin-top:14px;">
+          <div class="section-header">
+            <span class="section-title">
+              <svg style="width:14px;height:14px;fill:currentColor;"><use href="#icon-terminal"/></svg>
+              <span data-i18n="prompt.pgTitle">LLM PLAYGROUND & TOOL TRACER</span>
+            </span>
+            <button class="tac-btn tac-btn-sm tac-btn-primary btn-lamp" onclick="runPlayground()" data-i18n="prompt.runInfer">RUN INFERENCE</button>
+          </div>
+          <div style="padding:16px; display:flex; flex-direction:column; gap:10px;">
+            <label class="param-slider-label" data-i18n="prompt.userInput">USER BENCHMARK INPUT</label>
+            <input id="pgUserInput" class="tac-input" value="直播间观众送了你一个小心心，请用活泼的语气回复！">
+            <div style="font-size:11px; color:var(--th-text-muted);" data-i18n="prompt.pgFeedHint">测试输入将替换用户提示词模板中 {{events}} 的位置（系统/辅助提示词取上方编辑框当前值，无需保存）。</div>
 
-              <label class="param-slider-label" style="margin-top:6px;" data-i18n="prompt.outputTrace">OUTPUT RESPONSE & TOOL CALL TRACE</label>
-              <div id="pgOutputBox" class="tactical-panel-elevated" style="height:220px; padding:12px; font-family:var(--font-mono); font-size:11px; overflow-y:auto; color:var(--th-text-secondary); white-space:pre-wrap; border-left:3px solid var(--th-accent);">
-                Click 'RUN INFERENCE' to evaluate prompt with active model without broadcasting live.
-              </div>
+            <label class="param-slider-label" style="margin-top:6px;" data-i18n="prompt.outputTrace">OUTPUT RESPONSE & TOOL CALL TRACE</label>
+            <div id="pgOutputBox" class="tactical-panel-elevated" style="padding:12px; font-family:var(--font-mono); font-size:11px; max-height:420px; overflow-y:auto; color:var(--th-text-secondary); border-left:3px solid var(--th-accent);">
+              <div class="pg-empty-state" data-i18n="prompt.pgDefaultTrace">Click 'RUN INFERENCE' to evaluate prompt with active model without broadcasting live.</div>
             </div>
           </div>
         </div>
@@ -1454,6 +1468,125 @@
         </div>
       </section>
 
+      <!-- ================= 7.6 TTS CHANNELS ================= -->
+      <section id="pane-ttschannels" class="workspace-pane">
+        <div class="tactical-panel hud-corner-brackets">
+          <div class="section-header">
+            <span class="section-title">
+              <svg style="width:14px;height:14px;fill:currentColor;"><use href="#icon-wave"/></svg>
+              <span data-i18n="tc.title">TTS 渠道 · 请求模板注册表</span>
+            </span>
+            <div style="display:flex; gap:8px;">
+              <button class="tac-btn tac-btn-sm" onclick="void renderTtsChannels()" data-i18n="tc.refresh">刷新</button>
+            </div>
+          </div>
+          <div style="padding:16px; display:flex; flex-direction:column; gap:12px;">
+            <div style="font-size:11px; color:var(--th-text-muted); line-height:1.6;" data-i18n="tc.hint">
+              一条渠道 = 一份 HTTP 请求模板（URL / 请求头 / 请求体 / 响应解码规则全模板化）；★ 启用后即生效。从预设新建、手改字段，或用 AI 解析厂商文档自动生成。支持任意「发文本收音频」的 TTS / 音色克隆端点。
+            </div>
+            <div id="tcChannelList" style="display:flex; flex-direction:column; gap:8px;"></div>
+            <!-- 新建 -->
+            <div class="tactical-panel-elevated" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+              <div class="param-slider-label" data-i18n="tc.newTitle">新建渠道</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <select id="tcPresetSelect" class="tac-input" style="width:280px;"></select>
+                <button class="tac-btn tac-btn-primary btn-lamp" style="flex-shrink:0;" onclick="newTtsFromPreset()" data-i18n="tc.fromPreset">从预设新建</button>
+                <button class="tac-btn tac-btn-sm" style="flex-shrink:0;" onclick="newTtsBlank()" data-i18n="tc.blank">空白模板</button>
+                <button class="tac-btn tac-btn-sm" style="flex-shrink:0; color:var(--th-accent);" onclick="openTtsAiModal()" data-i18n="tc.aiParse">✨ AI 解析文档</button>
+              </div>
+              <div id="tcPresetDesc" style="font-size:11px; color:var(--th-text-muted); line-height:1.6;"></div>
+            </div>
+            <!-- 编辑器 -->
+            <div class="tactical-panel-elevated" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+              <div class="param-slider-label" data-i18n="tc.editorTitle">编辑渠道档案</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <input id="tcName" class="tac-input" style="width:170px;" placeholder="渠道名（如 主音色）" data-i18n-holder="tc.nameHolder">
+                <input id="tcVoice" class="tac-input" style="flex:1; min-width:180px;" placeholder="音色 ID / speaker / reference_id" data-i18n-holder="tc.voiceHolder">
+                <label class="tac-toggle-btn" style="padding:5px 12px; font-size:12px;" title="停用后不参与合成">
+                  <input type="checkbox" id="tcEnabled" hidden checked>
+                  <span class="tac-dot"></span>
+                  <span data-i18n="tc.enabled">启用档案</span>
+                </label>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <input id="tcUrl" class="tac-input" style="flex:1; min-width:260px; font-family:var(--font-mono); font-size:12px;" placeholder="URL 模板，如 {{baseURL}}/audio/speech" data-i18n-holder="tc.urlHolder">
+                <select id="tcMethod" class="tac-input" style="width:90px;" onchange="onTtsMethodChange()">
+                  <option value="POST">POST</option>
+                  <option value="GET">GET</option>
+                </select>
+                <input id="tcTimeout" type="number" min="3000" step="500" class="tac-input no-spin" style="width:110px;" placeholder="超时ms 30000" data-i18n-holder="tc.timeoutHolder">
+                <input id="tcMaxText" type="number" min="20" step="10" class="tac-input no-spin" style="width:120px;" placeholder="分句上限 200" data-i18n-holder="tc.maxTextHolder">
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <div class="param-slider-label" style="margin:0;" data-i18n="tc.headersTitle">请求头</div>
+                <button class="tac-btn tac-btn-sm" onclick="addTtsHeaderRow()" data-i18n="tc.headerAdd">+ 请求头</button>
+                <button class="tac-btn tac-btn-sm" onclick="addTtsHeaderRow('Authorization', 'Bearer {{apiKey}}')" data-i18n="tc.headerBearer">+ Bearer</button>
+              </div>
+              <div id="tcHeaderRows" style="display:flex; flex-direction:column; gap:6px;"></div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <div class="param-slider-label" style="margin:0;" data-i18n="tc.bodyTitle">请求体模板（POST，JSON）</div>
+                <span id="tcVarChips" style="display:flex; gap:4px; flex-wrap:wrap;"></span>
+              </div>
+              <textarea id="tcBody" class="tac-textarea" rows="7" placeholder='{"model":"{{model}}","input":"{{text}}","voice":"{{voice}}"}' data-i18n-holder="tc.bodyHolder" style="font-family:var(--font-mono); font-size:12px;"></textarea>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <div class="param-slider-label" style="margin:0;" data-i18n="tc.varsTitle">自定义变量</div>
+                <button class="tac-btn tac-btn-sm" onclick="addTtsVarRow()" data-i18n="tc.varAdd">+ 变量</button>
+              </div>
+              <div id="tcVarRows" style="display:flex; flex-direction:column; gap:6px;"></div>
+              <div class="param-slider-label" data-i18n="tc.respTitle">响应解码规则</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <select id="tcRespKind" class="tac-input" style="width:170px;" onchange="onTtsRespKindChange()">
+                  <option value="binary" data-i18n="tc.respBinary">二进制 = 整包即音频</option>
+                  <option value="json" data-i18n="tc.respJson">JSON 点路径取音频</option>
+                </select>
+                <input id="tcRespFormat" class="tac-input" style="width:100px; font-family:var(--font-mono);" placeholder="mp3" data-i18n-holder="tc.formatHolder" title="音频格式（临时文件扩展名）">
+                <input id="tcSpeed" type="number" min="0.1" max="4" step="0.1" class="tac-input no-spin" style="width:90px;" placeholder="语速 1" data-i18n-holder="tc.speedHolder">
+                <input id="tcVolume" type="number" min="0" max="4" step="0.1" class="tac-input no-spin" style="width:90px;" placeholder="音量 1" data-i18n-holder="tc.volumeHolder">
+                <input id="tcPitch" type="number" min="0.1" max="4" step="0.1" class="tac-input no-spin" style="width:90px;" placeholder="音调 1" data-i18n-holder="tc.pitchHolder">
+              </div>
+              <div id="tcRespJsonBlock" style="display:none; flex-direction:column; gap:6px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <input id="tcRespAudioPath" class="tac-input" style="flex:1; min-width:150px; font-family:var(--font-mono); font-size:12px;" placeholder="audioPath 点路径，如 data / output.audio.data" data-i18n-holder="tc.audioPathHolder">
+                  <select id="tcRespEncoding" class="tac-input" style="width:130px;">
+                    <option value="base64">base64</option>
+                    <option value="hex">hex</option>
+                    <option value="dataUrl">dataUrl</option>
+                  </select>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <input id="tcRespDuration" class="tac-input" style="flex:1; min-width:120px; font-family:var(--font-mono); font-size:12px;" placeholder="时长路径（可选），如 addition.duration" data-i18n-holder="tc.durationPathHolder">
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <input id="tcRespSuccessPath" class="tac-input" style="flex:1; min-width:120px; font-family:var(--font-mono); font-size:12px;" placeholder="成功判定路径（可选），如 code" data-i18n-holder="tc.successPathHolder">
+                  <input id="tcRespSuccessValue" class="tac-input" style="width:110px; font-family:var(--font-mono); font-size:12px;" placeholder="期望值 3000" data-i18n-holder="tc.successValueHolder">
+                  <input id="tcRespErrorPath" class="tac-input" style="flex:1; min-width:120px; font-family:var(--font-mono); font-size:12px;" placeholder="错误消息路径（可选），如 message" data-i18n-holder="tc.errorPathHolder">
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="tac-btn tac-btn-primary btn-lamp" onclick="void saveTtsChannel()" data-i18n="tc.save">保存渠道</button>
+                <button class="tac-btn tac-btn-sm" onclick="clearTtsEditor()" data-i18n="tc.clear">清空</button>
+              </div>
+            </div>
+            <!-- 试听 -->
+            <div class="tactical-panel-elevated" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+              <div class="param-slider-label" data-i18n="tc.testTitle">合成试听</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <input id="tcTestText" class="tac-input" style="flex:1; min-width:220px;" placeholder="试听文本（空 = 默认句子）" data-i18n-holder="tc.testHolder">
+                <button class="tac-btn tac-btn-primary btn-lamp" onclick="void testTtsChannel(true)" data-i18n="tc.testPlay">合成并播放</button>
+                <button class="tac-btn tac-btn-sm" onclick="void testTtsChannel(false)" data-i18n="tc.testOnly">仅合成测试</button>
+                <button class="tac-btn tac-btn-sm tac-btn-danger" onclick="void stopTtsPlayback()" data-i18n="tc.stop">停止</button>
+              </div>
+              <div id="tcTestStatus" style="font-size:11px; color:var(--th-text-muted); min-height:16px;"></div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <span style="font-size:11px; color:var(--th-text-muted);" data-i18n="tc.ttlLabel">临时音频保留(分钟)</span>
+                <input id="tcTtl" type="number" min="0" class="tac-input no-spin" style="width:90px;" onchange="saveTtsTtl()" title="0 = 播完立即删除">
+                <span id="tcActiveHint" style="font-size:11px; color:var(--th-text-muted);"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ================= 8. SETTINGS HUB ================= -->
       <section id="pane-config" class="workspace-pane">
         <div class="tactical-panel hud-corner-brackets" style="padding:0; display:flex; height:100%; overflow:hidden;">
@@ -1563,6 +1696,47 @@
         <div id="mcpAiResult" style="font-family:var(--font-mono); font-size:12px; border:1px solid var(--th-border-subtle); background:var(--th-bg-input); padding:10px; border-radius:2px; white-space:pre-wrap; word-break:break-all; min-height:60px; max-height:220px; overflow-y:auto;" data-i18n="mcp.aiEmpty">尚未解析</div>
         <div>
           <button class="tac-btn tac-btn-sm tac-btn-primary" onclick="applyMcpAiSuggestion()" data-i18n="mcp.aiApply">应用到表单</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: TTS AI 文档解析（TTS 渠道面板「✨ AI 解析文档」打开） -->
+  <div id="ttsAiModal" class="modal-backdrop">
+    <div class="modal-box hud-corner-brackets" style="max-width:640px;">
+      <div class="modal-header">
+        <span class="section-title">
+          <svg style="width:14px;height:14px;fill:currentColor;"><use href="#icon-wave"/></svg>
+          <span data-i18n="tc.aiTitle">AI 解析 TTS 接口文档</span>
+        </span>
+        <button class="tac-btn tac-btn-sm" onclick="closeTtsAiModal()">CLOSE</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="font-size:11px; color:var(--th-text-muted); line-height:1.6;" data-i18n="tc.aiNotice">
+          粘贴厂商 API 文档，AI 生成整套请求模板（URL / 请求头 / 请求体 / 响应解码规则）。结果仅回填表单建议，请核对后保存；密钥请自行填入，AI 不会（也不应）替你填写真实密钥。截图模式需要 vision 模型。
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button id="ttsAiTabText" class="tac-btn tac-btn-sm tac-btn-primary" onclick="switchTtsAiTab('text')" data-i18n="tc.aiTabText">粘贴文本</button>
+          <button id="ttsAiTabImage" class="tac-btn tac-btn-sm" onclick="switchTtsAiTab('image')" data-i18n="tc.aiTabImage">上传截图</button>
+          <button id="ttsAiTabUrl" class="tac-btn tac-btn-sm" onclick="switchTtsAiTab('url')" data-i18n="tc.aiTabUrl">文档 URL</button>
+        </div>
+        <div id="ttsAiInputText" style="display:flex; flex-direction:column; gap:6px;">
+          <textarea id="ttsAiText" class="tac-textarea" rows="8" placeholder="粘贴 TTS 厂商的 API 文档（接口地址 / 请求头 / 请求体 / 响应格式）…" data-i18n-holder="tc.aiTextHolder" style="font-size:12px;"></textarea>
+        </div>
+        <div id="ttsAiInputImage" style="display:none; flex-direction:column; gap:6px;">
+          <input id="ttsAiImages" type="file" accept="image/*" multiple class="tac-input" style="font-size:12px;">
+        </div>
+        <div id="ttsAiInputUrl" style="display:none; flex-direction:column; gap:6px;">
+          <input id="ttsAiUrl" class="tac-input" placeholder="https://example.com/docs/tts-api" data-i18n-holder="tc.aiUrlHolder">
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button class="tac-btn tac-btn-primary btn-lamp" onclick="void runTtsAiParse()" data-i18n="tc.aiRun">立即解析</button>
+          <span id="ttsAiStatus" style="font-size:11px; color:var(--th-text-muted);"></span>
+        </div>
+        <div class="param-slider-label" data-i18n="tc.aiPreview">解析结果预览</div>
+        <div id="ttsAiResult" style="font-family:var(--font-mono); font-size:12px; border:1px solid var(--th-border-subtle); background:var(--th-bg-input); padding:10px; border-radius:2px; white-space:pre-wrap; word-break:break-all; min-height:60px; max-height:220px; overflow-y:auto;" data-i18n="tc.aiEmpty">尚未解析</div>
+        <div>
+          <button class="tac-btn tac-btn-sm tac-btn-primary" onclick="applyTtsAiSuggestion()" data-i18n="tc.aiApply">应用到表单</button>
         </div>
       </div>
     </div>
@@ -1920,9 +2094,11 @@
       }
       if (name === 'jukebox') { renderPaneSettings('jukebox'); void refreshJukeboxHistory(true); }
       if (name === 'audio') renderPaneSettings('audio');
-      if (name === 'prompt') { renderPromptVarRef(); void renderToolLoading(); }
+      if (name === 'prompt') { initPromptAreas(); renderPromptVarRef(); void renderToolLoading(); }
       if (name === 'mcp') void renderMcpServers();
       if (name === 'llmmodels') void renderLlmModels();
+      if (name === 'ttschannels') void renderTtsChannels();
+      if (name === 'audio') void updateTtsTesterLabel();
       if (name === 'trigger') { void ensureTriggerPaneData().then(() => renderTriggerPane()) }
       if (name === 'commands') { void ensureTriggerPaneData().then(() => renderCommandsPane()) }
       if (name === 'logs') { switchLogsTab('sys'); refreshSysLogTags(); renderSysLogFull() }
@@ -2863,11 +3039,34 @@
     }
 
     // Prompt Playground & Chips
+    /** 变量 chip 插入目标：最近聚焦的提示词框（默认系统提示词） */
+    let lastPromptAreaId = 'systemPromptArea';
+    let promptAreasInited = false;
+    function initPromptAreas() {
+      if (promptAreasInited) return;
+      promptAreasInited = true;
+      document.querySelectorAll('.js-prompt-area').forEach((el) => {
+        const area = el;
+        const min = Number(area.dataset.min) || 120;
+        area.style.minHeight = min + 'px';
+        area.addEventListener('input', () => autoGrowPromptArea(area));
+        area.addEventListener('focus', () => { lastPromptAreaId = area.id; });
+      });
+      // 初始高度（配置同步后仍会再算一次）
+      document.querySelectorAll('.js-prompt-area').forEach((el) => autoGrowPromptArea(el));
+    }
+    function autoGrowPromptArea(area) {
+      const min = Number(area.dataset.min) || 120;
+      const max = 720;
+      area.style.height = 'auto';
+      area.style.height = Math.max(min, Math.min(area.scrollHeight + 2, max)) + 'px';
+    }
     function insertPromptVar(chip) {
-      const area = document.getElementById('systemPromptArea');
+      const area = document.getElementById(lastPromptAreaId) || document.getElementById('systemPromptArea');
       const sPos = area.selectionStart == null ? area.value.length : area.selectionStart;
       const ePos = area.selectionEnd == null ? sPos : area.selectionEnd;
       area.value = area.value.slice(0, sPos) + chip + area.value.slice(ePos);
+      autoGrowPromptArea(area);
       area.focus();
       area.selectionStart = area.selectionEnd = sPos + chip.length;
     }
@@ -3041,6 +3240,477 @@
         showToast('保存失败: ' + (e.message || e), 'err');
       }
       await renderLlmModels();
+    }
+
+    // ============ TTS 渠道注册表面板 ============
+    let TC_PRESETS = [];          // tts.presets.list 缓存
+    let TC_EDITING_KEY = null;    // 正在编辑的渠道名（保存时用于重命名迁移）
+
+    const TC_BUILTIN_VARS = [
+      { token: '{{text}}', desc: '待合成文本（引擎已按渠道分句上限切分）' },
+      { token: '{{voice}}', desc: '音色 ID / speaker / reference_id（编辑器「音色」字段）' },
+      { token: '{{speed}}', desc: '语速（编辑器数字字段，数字类型保真）' },
+      { token: '{{volume}}', desc: '音量（编辑器数字字段，数字类型保真）' },
+      { token: '{{pitch}}', desc: '音调（编辑器数字字段，数字类型保真）' },
+      { token: '{{reqid}}', desc: '每次请求生成的随机 UUID（火山等去重接口需要）' },
+      { token: '{{format}}', desc: '音频格式（响应解码规则里的 format，如 mp3）' },
+      { token: '{{name:url}}', desc: 'URL 修饰符写法：该变量做 urlencode（查询参数里的文本/路径用），普通 {{name}} 原样替换' },
+    ];
+
+    function tcVarDocs() {
+      const presetId = document.getElementById('tcName')?.dataset?.preset || '';
+      const preset = TC_PRESETS.find((p) => p.id === presetId);
+      return preset?.varDocs ?? {};
+    }
+
+    function drawTtsVarChips() {
+      const host = document.getElementById('tcVarChips');
+      if (!host) return;
+      host.innerHTML = '';
+      for (const v of TC_BUILTIN_VARS) {
+        const chip = document.createElement('span');
+        chip.className = 'var-chip';
+        chip.style.cssText = 'cursor:help; font-size:10px; padding:1px 6px; border:1px solid var(--th-border-subtle); border-radius:2px; color:var(--th-accent);';
+        chip.textContent = v.token;
+        chip.title = v.desc;
+        host.appendChild(chip);
+      }
+    }
+
+    /** 自定义变量行：预设 varDocs 命中的键 → 带标签输入框（密钥类 password），未命中 → 通用 KV 行 */
+    function addTtsVarRow(key = '', value = '') {
+      const host = document.getElementById('tcVarRows');
+      const docs = tcVarDocs();
+      const doc = docs[key];
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; gap:6px; align-items:center;';
+      row.dataset.varKey = key;
+      const keyInput = document.createElement('input');
+      keyInput.className = 'tac-input';
+      keyInput.style.width = doc ? '150px' : '160px';
+      keyInput.placeholder = '变量名（如 model）';
+      keyInput.value = key;
+      if (doc) keyInput.title = (doc.required ? '必填 · ' : '') + (doc.placeholder ? doc.placeholder : '');
+      const valueInput = document.createElement('input');
+      valueInput.className = 'tac-input';
+      valueInput.style.flex = '1';
+      valueInput.dataset.k = 'value';
+      if (doc?.password || /key|token|secret|passwd/i.test(key)) valueInput.type = 'password';
+      valueInput.placeholder = doc?.placeholder || (doc ? doc.label : '值');
+      valueInput.value = value;
+      if (doc?.label) {
+        const label = document.createElement('span');
+        label.style.cssText = 'font-size:11px; color:var(--th-text-muted); flex-shrink:0; min-width:86px;';
+        label.textContent = doc.label + (doc.required ? ' *' : '');
+        row.append(keyInput, label, valueInput);
+      } else {
+        row.append(keyInput, valueInput);
+      }
+      const del = document.createElement('button');
+      del.className = 'tac-btn tac-btn-sm tac-btn-danger';
+      del.textContent = '✕';
+      del.onclick = () => row.remove();
+      row.appendChild(del);
+      host.appendChild(row);
+    }
+
+    function readTtsVars() {
+      const out = {};
+      for (const row of document.querySelectorAll('#tcVarRows > div')) {
+        const inputs = row.querySelectorAll('input');
+        if (inputs.length < 2) continue;
+        const key = inputs[0].value.trim();
+        if (key) out[key] = inputs[inputs.length - 1].value;
+      }
+      return out;
+    }
+
+    function addTtsHeaderRow(key = '', value = '') {
+      const host = document.getElementById('tcHeaderRows');
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; gap:6px;';
+      const keyInput = document.createElement('input');
+      keyInput.className = 'tac-input';
+      keyInput.style.width = '220px';
+      keyInput.placeholder = 'Header 名（如 Authorization）';
+      keyInput.value = key;
+      const valueInput = document.createElement('input');
+      valueInput.className = 'tac-input';
+      valueInput.style.flex = '1';
+      valueInput.placeholder = '值，支持 {{apiKey}} 等变量';
+      valueInput.value = value;
+      const del = document.createElement('button');
+      del.className = 'tac-btn tac-btn-sm tac-btn-danger';
+      del.textContent = '✕';
+      del.onclick = () => row.remove();
+      row.append(keyInput, valueInput, del);
+      host.appendChild(row);
+    }
+
+    function readTtsHeaders() {
+      const out = {};
+      for (const row of document.querySelectorAll('#tcHeaderRows > div')) {
+        const inputs = row.querySelectorAll('input');
+        if (inputs.length < 2) continue;
+        const key = inputs[0].value.trim();
+        if (key) out[key] = inputs[1].value;
+      }
+      return out;
+    }
+
+    function onTtsMethodChange() {
+      const method = document.getElementById('tcMethod').value;
+      document.getElementById('tcBody').disabled = method === 'GET';
+      if (method === 'GET') document.getElementById('tcBody').placeholder = 'GET 渠道不发送请求体（参数写在 URL 模板里）';
+      else document.getElementById('tcBody').placeholder = '{"model":"{{model}}","input":"{{text}}","voice":"{{voice}}"}';
+    }
+
+    function onTtsRespKindChange() {
+      const kind = document.getElementById('tcRespKind').value;
+      document.getElementById('tcRespJsonBlock').style.display = kind === 'json' ? 'flex' : 'none';
+    }
+
+    /** 把渠道档案写进编辑器 DOM（编辑 / 预设新建 / AI 回填共用） */
+    function fillTtsEditor(profile, name = '', editingKey = null) {
+      TC_EDITING_KEY = editingKey;
+      const nameEl = document.getElementById('tcName');
+      nameEl.value = name;
+      nameEl.dataset.preset = profile?.preset || '';
+      document.getElementById('tcEnabled').checked = profile?.enabled !== false;
+      document.getElementById('tcVoice').value = profile?.voice ?? '';
+      document.getElementById('tcUrl').value = profile?.urlTemplate ?? '';
+      document.getElementById('tcMethod').value = profile?.method ?? 'POST';
+      document.getElementById('tcTimeout').value = profile?.timeoutMs ?? '';
+      document.getElementById('tcMaxText').value = profile?.maxTextLength ?? '';
+      document.getElementById('tcBody').value = profile?.bodyTemplate ?? '';
+      document.getElementById('tcSpeed').value = profile?.speed ?? 1;
+      document.getElementById('tcVolume').value = profile?.volume ?? 1;
+      document.getElementById('tcPitch').value = profile?.pitch ?? 1;
+      const resp = profile?.response ?? {};
+      document.getElementById('tcRespKind').value = resp.kind === 'json' ? 'json' : 'binary';
+      document.getElementById('tcRespFormat').value = resp.format ?? 'mp3';
+      document.getElementById('tcRespAudioPath').value = resp.audioPath ?? '';
+      document.getElementById('tcRespEncoding').value = resp.encoding ?? 'base64';
+      document.getElementById('tcRespDuration').value = resp.durationPath ?? '';
+      document.getElementById('tcRespSuccessPath').value = resp.successPath ?? '';
+      document.getElementById('tcRespSuccessValue').value = resp.successValue ?? '';
+      document.getElementById('tcRespErrorPath').value = resp.errorPath ?? '';
+      const varHost = document.getElementById('tcVarRows');
+      varHost.innerHTML = '';
+      const varDocs = TC_PRESETS.find((p) => p.id === (profile?.preset || ''))?.varDocs ?? {};
+      // 预设已知变量先出带标签行，档案里其余变量追加通用行
+      for (const key of Object.keys(varDocs)) {
+        if (profile?.customVars && key in profile.customVars) addTtsVarRow(key, String(profile.customVars[key]));
+        else addTtsVarRow(key, '');
+      }
+      for (const [key, value] of Object.entries(profile?.customVars ?? {})) {
+        if (!(key in varDocs)) addTtsVarRow(key, String(value));
+      }
+      const headerHost = document.getElementById('tcHeaderRows');
+      headerHost.innerHTML = '';
+      for (const [key, value] of Object.entries(profile?.headers ?? {})) addTtsHeaderRow(key, String(value));
+      onTtsMethodChange();
+      onTtsRespKindChange();
+      drawTtsVarChips();
+    }
+
+    function clearTtsEditor() {
+      fillTtsEditor({ response: { kind: 'binary', format: 'mp3' } }, '');
+      document.getElementById('tcTestStatus').textContent = '';
+    }
+
+    function collectTtsProfile() {
+      const resp = {
+        kind: document.getElementById('tcRespKind').value,
+        format: document.getElementById('tcRespFormat').value.trim() || 'mp3',
+      };
+      if (resp.kind === 'json') {
+        resp.audioPath = document.getElementById('tcRespAudioPath').value.trim();
+        resp.encoding = document.getElementById('tcRespEncoding').value;
+        resp.durationPath = document.getElementById('tcRespDuration').value.trim() || undefined;
+        const successPath = document.getElementById('tcRespSuccessPath').value.trim();
+        if (successPath) {
+          resp.successPath = successPath;
+          const raw = document.getElementById('tcRespSuccessValue').value.trim();
+          resp.successValue = raw === '' ? '' : (Number.isFinite(Number(raw)) ? Number(raw) : raw);
+        }
+        resp.errorPath = document.getElementById('tcRespErrorPath').value.trim() || undefined;
+      }
+      const num = (id, fallback) => {
+        const raw = document.getElementById(id).value.trim();
+        if (!raw) return fallback;
+        const n = Number(raw);
+        return Number.isFinite(n) && n > 0 ? n : fallback;
+      };
+      return {
+        preset: document.getElementById('tcName').dataset.preset || undefined,
+        enabled: document.getElementById('tcEnabled').checked,
+        urlTemplate: document.getElementById('tcUrl').value.trim(),
+        method: document.getElementById('tcMethod').value,
+        headers: readTtsHeaders(),
+        bodyTemplate: document.getElementById('tcBody').value,
+        voice: document.getElementById('tcVoice').value,
+        speed: num('tcSpeed', 1),
+        volume: num('tcVolume', 1),
+        pitch: num('tcPitch', 1),
+        customVars: readTtsVars(),
+        response: resp,
+        maxTextLength: num('tcMaxText', 200),
+        timeoutMs: num('tcTimeout', 30000),
+      };
+    }
+
+    async function ensureTtsPresets() {
+      if (TC_PRESETS.length) return;
+      const res = await vtuberRPC.call('tts.presets.list');
+      TC_PRESETS = res.presets ?? [];
+      const select = document.getElementById('tcPresetSelect');
+      if (select && select.options.length <= 1) {
+        select.innerHTML = '';
+        for (const preset of TC_PRESETS) {
+          const option = document.createElement('option');
+          option.value = preset.id;
+          option.textContent = preset.label;
+          select.appendChild(option);
+        }
+        select.onchange = onTtsPresetSelect;
+        onTtsPresetSelect();
+      }
+    }
+
+    function onTtsPresetSelect() {
+      const select = document.getElementById('tcPresetSelect');
+      const preset = TC_PRESETS.find((p) => p.id === select.value);
+      const desc = document.getElementById('tcPresetDesc');
+      if (!preset) { desc.textContent = ''; return; }
+      desc.textContent = preset.description + (preset.docsHint ? '（' + preset.docsHint + '）' : '');
+    }
+
+    async function renderTtsChannels() {
+      const host = document.getElementById('tcChannelList');
+      if (!host) return;
+      try {
+        await ensureTtsPresets();
+        const res = await vtuberRPC.call('tts.channels.list');
+        const channels = res.channels ?? [];
+        const active = res.activeChannel ?? '';
+        host.innerHTML = '';
+        if (!channels.length) {
+          const ph = document.createElement('div');
+          ph.className = 'empty-state';
+          ph.style.cssText = 'color:var(--th-text-muted); font-size:12px; padding:14px; text-align:center;';
+          ph.textContent = vtuberI18n.t('tc.empty');
+          host.appendChild(ph);
+        }
+        for (const ch of channels) {
+          const isActive = ch.name === active;
+          const presetLabel = TC_PRESETS.find((p) => p.id === ch.preset)?.label || ch.preset || '自定义';
+          const row = document.createElement('div');
+          row.className = 'toggle-row';
+          row.style.cursor = 'default';
+          row.innerHTML = `
+            <div class="toggle-row-left">
+              <div class="toggle-row-title" style="font-family:var(--font-mono);">${escapeHtml(ch.name)} ${isActive ? '<span style="font-size:10px; color:var(--th-accent);">[启用中]</span>' : ''}</div>
+              <div class="toggle-row-desc">${escapeHtml(presetLabel)} · 音色 ${escapeHtml(ch.voice || '未填')}${ch.enabled === false ? ' · 档案停用' : ''}</div>
+            </div>
+            <div class="toggle-row-right">
+              <button class="tac-btn tac-btn-sm" title="编辑">✎</button>
+              <button class="tac-btn tac-btn-sm" title="试听">▶</button>
+              <button class="tac-btn tac-btn-sm" title="${isActive ? '停用' : '启用'}">${isActive ? '★' : '☆'}</button>
+              <button class="tac-btn tac-btn-sm tac-btn-danger" title="删除">✕</button>
+            </div>
+          `;
+          const [editBtn, testBtn, activeBtn, delBtn] = row.querySelectorAll('button');
+          editBtn.onclick = () => fillTtsEditor(ch, ch.name, ch.name);
+          testBtn.onclick = async () => {
+            document.getElementById('tcTestStatus').textContent = '合成中：' + ch.name + ' …';
+            try {
+              const r = await vtuberRPC.call('tts.channels.test', { name: ch.name, text: document.getElementById('tcTestText').value.trim() || undefined, play: true });
+              document.getElementById('tcTestStatus').textContent = r.ok ? `✓ ${ch.name} 已加入播放队列` : '试听失败';
+            } catch (e) {
+              document.getElementById('tcTestStatus').textContent = '✕ ' + (e.message || e);
+            }
+          };
+          activeBtn.onclick = async () => {
+            try {
+              await vtuberRPC.call('tts.channels.activate', { name: isActive ? '' : ch.name });
+              showToast(isActive ? '已停用语音输出（无启用渠道）' : '已启用渠道：' + ch.name, 'success');
+            } catch (e) { showToast('切换失败: ' + (e.message || e), 'err'); }
+            await renderTtsChannels();
+          };
+          delBtn.onclick = async () => {
+            try {
+              await vtuberRPC.call('tts.channels.remove', { name: ch.name });
+              showToast('已删除：' + ch.name, 'success');
+            } catch (e) { showToast('删除失败: ' + (e.message || e), 'err'); }
+            await renderTtsChannels();
+          };
+          host.appendChild(row);
+        }
+        // 临时文件 TTL 回显 + 启用渠道提示
+        try {
+          const cfg = await vtuberRPC.call('config.get');
+          document.getElementById('tcTtl').value = cfg.tts?.tempFileTtlMinutes ?? 30;
+        } catch { /* 忽略 */ }
+        document.getElementById('tcActiveHint').textContent = active
+          ? '当前启用：' + active + '（列表 ★ 切换）'
+          : '未启用任何渠道（语音输出将不可用）';
+      } catch (e) {
+        host.innerHTML = '';
+        const err = document.createElement('div');
+        err.style.cssText = 'font-size:12px; color:var(--th-error);';
+        err.textContent = '渠道列表加载失败: ' + (e.message || e);
+        host.appendChild(err);
+      }
+    }
+
+    function newTtsFromPreset() {
+      const preset = TC_PRESETS.find((p) => p.id === document.getElementById('tcPresetSelect').value);
+      if (!preset) { showToast('预设未加载，请稍后再试', 'warn'); return; }
+      fillTtsEditor(JSON.parse(JSON.stringify(preset.profile)), '', null);
+      showToast('已载入预设「' + preset.label + '」模板，填好密钥/音色后点「保存渠道」', 'success');
+    }
+
+    function newTtsBlank() {
+      const custom = TC_PRESETS.find((p) => p.id === 'custom');
+      fillTtsEditor(custom ? JSON.parse(JSON.stringify(custom.profile)) : { response: { kind: 'json', format: 'mp3', audioPath: 'audio' } }, '', null);
+      document.getElementById('tcName').dataset.preset = 'custom';
+      showToast('已载入空白模板，可手填或用 ✨AI 解析文档 生成', 'success');
+    }
+
+    async function saveTtsChannel() {
+      const name = document.getElementById('tcName').value.trim();
+      if (!name) { showToast('请填写渠道名', 'warn'); return; }
+      const profile = collectTtsProfile();
+      try {
+        await vtuberRPC.call('tts.channels.upsert', { name, profile });
+        // 编辑时改了渠道名 = 重命名注册键：迁移「当前启用」指向再删旧键
+        if (TC_EDITING_KEY && TC_EDITING_KEY !== name) {
+          const list = await vtuberRPC.call('tts.channels.list');
+          if (list.activeChannel === TC_EDITING_KEY) {
+            await vtuberRPC.call('tts.channels.activate', { name });
+          }
+          await vtuberRPC.call('tts.channels.remove', { name: TC_EDITING_KEY });
+        }
+        showToast('已保存渠道：' + name, 'success');
+        TC_EDITING_KEY = null;
+      } catch (e) {
+        showToast('保存失败: ' + (e.message || e), 'err');
+      }
+      await renderTtsChannels();
+    }
+
+    async function testTtsChannel(play) {
+      const status = document.getElementById('tcTestStatus');
+      const name = document.getElementById('tcName').value.trim();
+      status.textContent = play ? '合成并播放中…' : '合成测试中…';
+      try {
+        const r = await vtuberRPC.call('tts.channels.test', {
+          name: name || undefined,
+          text: document.getElementById('tcTestText').value.trim() || undefined,
+          play,
+        });
+        status.textContent = r.playing
+          ? `✓ ${r.queued ?? 1} 句已加入播放队列`
+          : `✓ 合成成功：${r.format} · ${r.bytes} 字节${r.duration ? ' · ' + Math.round(r.duration) + 'ms' : ''}`;
+      } catch (e) {
+        status.textContent = '✕ ' + (e.message || e);
+      }
+    }
+
+    async function stopTtsPlayback() {
+      try { await vtuberRPC.call('tts.stop'); document.getElementById('tcTestStatus').textContent = '已停止'; }
+      catch (e) { showToast('停止失败: ' + (e.message || e), 'err'); }
+    }
+
+    async function saveTtsTtl() {
+      const raw = Number(document.getElementById('tcTtl').value);
+      const value = Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : 30;
+      try { await vtuberRPC.call('config.updatePath', { path: 'tts.tempFileTtlMinutes', value }); } catch { /* 忽略 */ }
+    }
+
+    /** 音频中枢试听区标注当前启用渠道 */
+    async function updateTtsTesterLabel() {
+      const el = document.getElementById('ttsTesterChannelLabel');
+      if (!el) return;
+      try {
+        const res = await vtuberRPC.call('tts.channels.list');
+        const active = res.activeChannel ?? '';
+        const ch = (res.channels ?? []).find((c) => c.name === active);
+        el.textContent = active
+          ? '当前启用渠道：' + active + (ch ? `（${TC_PRESETS.find((p) => p.id === ch.preset)?.label || ch.preset || '自定义'} · 音色 ${ch.voice || '未填'}）` : '')
+          : '未启用任何 TTS 渠道 — 前往「TTS 渠道」面板新建并启用';
+      } catch { /* 后端未连接时忽略 */ }
+    }
+
+    // ===== TTS AI 文档解析模态框 =====
+    let ttsAiTab = 'text';
+    let ttsAiSuggestion = null;
+
+    function openTtsAiModal() {
+      document.getElementById('ttsAiModal').classList.add('open');
+      switchTtsAiTab('text');
+    }
+
+    function closeTtsAiModal() {
+      document.getElementById('ttsAiModal').classList.remove('open');
+    }
+
+    function switchTtsAiTab(tab) {
+      ttsAiTab = tab;
+      for (const t of ['text', 'image', 'url']) {
+        const btn = document.getElementById('ttsAiTab' + t.charAt(0).toUpperCase() + t.slice(1));
+        if (btn) btn.classList.toggle('tac-btn-primary', t === tab);
+        const pane = document.getElementById('ttsAiInput' + t.charAt(0).toUpperCase() + t.slice(1));
+        if (pane) pane.style.display = t === tab ? 'flex' : 'none';
+      }
+    }
+
+    async function runTtsAiParse() {
+      const status = document.getElementById('ttsAiStatus');
+      const resultBox = document.getElementById('ttsAiResult');
+      status.textContent = '…';
+      resultBox.textContent = '';
+      ttsAiSuggestion = null;
+      try {
+        let params;
+        if (ttsAiTab === 'text') {
+          const text = document.getElementById('ttsAiText').value.trim();
+          if (!text) { showToast('请粘贴文档内容', 'warn'); status.textContent = ''; return; }
+          params = { mode: 'text', text };
+        } else if (ttsAiTab === 'image') {
+          const files = document.getElementById('ttsAiImages').files;
+          if (!files?.length) { showToast('请选择截图', 'warn'); status.textContent = ''; return; }
+          params = { mode: 'images', images: await readImageFilesAsDataUrls(files) };
+        } else {
+          const url = document.getElementById('ttsAiUrl').value.trim();
+          if (!url) { showToast('请填写文档 URL', 'warn'); status.textContent = ''; return; }
+          params = { mode: 'url', url };
+        }
+        const res = await vtuberRPC.call('tts.channel.suggest', params);
+        if (res.ok && res.profile) {
+          ttsAiSuggestion = { profile: res.profile, notes: res.notes };
+          resultBox.textContent = JSON.stringify({ ...res.profile, notes: res.notes }, null, 2);
+          status.textContent = '✓' + (res.errors?.length ? ' ⚠ ' + res.errors.join('; ') : '');
+        } else {
+          status.textContent = '✕';
+          resultBox.textContent = (res.errors ?? []).join('\n') || '解析失败';
+          showToast('解析失败：' + ((res.errors ?? [])[0] || '未知错误'), 'err');
+        }
+      } catch (e) {
+        status.textContent = '✕';
+        resultBox.textContent = String(e.message || e);
+        showToast('解析失败: ' + (e.message || e), 'err');
+      }
+    }
+
+    /** 应用建议回填渠道编辑器（仅回填，不保存；密钥占位留给用户填） */
+    function applyTtsAiSuggestion() {
+      if (!ttsAiSuggestion?.profile) { showToast('没有可应用的建议', 'warn'); return; }
+      const profile = JSON.parse(JSON.stringify(ttsAiSuggestion.profile));
+      fillTtsEditor(profile, document.getElementById('tcName').value.trim(), TC_EDITING_KEY);
+      closeTtsAiModal();
+      showToast('已回填表单，请补全密钥/音色后点「保存渠道」', 'success');
     }
 
     // ============ MCP 接入面板 ============
@@ -3288,7 +3958,7 @@ const PROMPT_VAR_GROUPS = [
       ['{{now}}', '当前时间（格式/时区可在设置中自定义）', 'now'],
       ['{{now:iso}}', '当前时间（ISO 8601 格式）'],
       ['{{memory}}', '你最近说过的话（自我记忆，防重复感谢/玩梗）'],
-      ['{{history}}', 'event history：按设置筛选的近期事件历史', 'history'],
+      ['{{events_history}}', '前 N 轮触发时的 events 快照（轮数可在设置中自定义；旧 {{history}} 为其废弃别名）', 'eventsHistory'],
     ],
   },
   {
@@ -3313,10 +3983,10 @@ const PROMPT_VAR_GROUPS = [
     ],
   },
   {
-    title: '事件清单（内容由触发器决定）',
+    title: '事件清单（{{events}} = 直播间对模型的输入主通道）',
     vars: [
-      ['{{events}}', '本次合并触发的事件清单（主播视角日志块）'],
-      ['{{eventCount}}', '本批事件条数'],
+      ['{{events}}', '本轮触发的事件集：批量=批内事件；即时应对=事件+指令事件；手动唤醒=指令事件'],
+      ['{{eventCount}}', '本轮事件条数'],
     ],
   },
   {
@@ -3392,12 +4062,7 @@ const PROMPT_VAR_GROUPS = [
       }));
     }
 
-    // ============ 变量设置二级页（{{now}} / {{history}} event history） ============
-
-    const HISTORY_SOURCE_NAMES = {
-      danmaku: '弹幕', gift: '礼物', superchat: '醒目留言', enter: '进入直播间', follow: '关注',
-      like: '点赞', guard: '上舰', liveStart: '开播', liveEnd: '下播', system: '系统后台事件',
-    };
+    // ============ 变量设置二级页（{{now}} / {{events_history}} 轮次事件史） ============
 
     function ensureVarSettingModal() {
       let modal = document.getElementById('varSettingModal');
@@ -3429,7 +4094,7 @@ const PROMPT_VAR_GROUPS = [
       }
       if (!activeConfig) { showToast('配置未加载', 'err'); return; }
       const llm = activeConfig.llm = activeConfig.llm || {};
-      llm.variables = llm.variables || { history: { count: 20, sources: {} }, now: { detail: 'datetime', timezone: 'local', offsetHours: 0, template: '' } };
+      llm.variables = llm.variables || { eventsHistory: { rounds: 5 }, now: { detail: 'datetime', timezone: 'local', offsetHours: 0, template: '' } };
       const body = modal.querySelector('#varSettingBody');
       body.innerHTML = '';
 
@@ -3440,29 +4105,20 @@ const PROMPT_VAR_GROUPS = [
           .catch((e) => showToast('保存失败: ' + (e.message || e), 'err'));
       };
 
-      if (kind === 'history') {
-        modal.querySelector('.section-title').textContent = 'event history 变量设置';
-        const h = llm.variables.history = llm.variables.history || { count: 20, sources: {} };
-        h.sources = h.sources || {};
+      if (kind === 'eventsHistory') {
+        modal.querySelector('.section-title').textContent = 'events_history 变量设置';
+        const eh = llm.variables.eventsHistory = llm.variables.eventsHistory || { rounds: 5 };
         body.innerHTML = `
-          <div>
-            <label class="param-slider-label">进入历史的事件来源（勾选 = 进入 {{history}}）</label>
-            <div class="trigger-chip-group" style="margin-top:6px;">
-              ${Object.entries(HISTORY_SOURCE_NAMES).map(([key, label]) => `
-                <label class="trigger-chip">
-                  <input type="checkbox" data-hsrc="${key}" hidden ${h.sources[key] !== false ? 'checked' : ''}>
-                  <span class="tac-dot"></span><span>${label}</span></label>`).join('')}
-            </div>
-          </div>
           <div class="cfg-field">
-            <label class="cfg-field-label">条目数量（最多保留多少条事件）</label>
-            <input class="tac-input" type="number" id="vsHistoryCount" min="1" max="100" value="${Number(h.count ?? 20)}">
+            <label class="cfg-field-label">暂存轮数（{{events_history}} 展示最近几轮触发快照；0 = 不注入）</label>
+            <input class="tac-input" type="number" id="vsEventsHistoryRounds" min="0" max="50" value="${Number(eh.rounds ?? 5)}">
+          </div>
+          <div style="font-size:11px; color:var(--th-text-muted); line-height:1.5;">
+            每次大脑被唤醒（合并触发/即时插队/手动）后，本轮的 {{events}} 事件集会存为一份快照；
+            下一轮触发时，前几轮快照经 {{events_history}} 注入提示词，供模型理解前情。
           </div>`;
-        body.querySelectorAll('[data-hsrc]').forEach((el) => {
-          el.onchange = () => { h.sources[el.dataset.hsrc] = el.checked; persist(); };
-        });
-        body.querySelector('#vsHistoryCount').onchange = (e) => {
-          h.count = Math.max(1, Math.min(100, Number(e.target.value) || 20));
+        body.querySelector('#vsEventsHistoryRounds').onchange = (e) => {
+          eh.rounds = Math.max(0, Math.min(50, Number(e.target.value) || 0));
           persist();
         };
       } else if (kind === 'now') {
@@ -3552,31 +4208,179 @@ const PROMPT_VAR_GROUPS = [
       }
     }
 
+    /** 工坊的三个提示词框是唯一编辑入口：从配置加载（聚焦中的框不覆盖），避免空文本误保存清空配置 */
     function syncPromptAreaFromConfig() {
-      const area = document.getElementById('systemPromptArea');
-      if (!area || !activeConfig || document.activeElement === area) return;
-      const saved = (activeConfig.llm && activeConfig.llm.systemPrompt) || '';
-      if (area.value !== saved) area.value = saved;
+      const pairs = [
+        ['systemPromptArea', 'systemPrompt'],
+        ['assistPromptArea', 'assistPrompt'],
+        ['userPromptArea', 'userPrompt'],
+      ];
+      for (const [id, key] of pairs) {
+        const area = document.getElementById(id);
+        if (!area || !activeConfig) continue;
+        if (document.activeElement === area) continue;
+        const saved = (activeConfig.llm && activeConfig.llm[key]) || '';
+        if (area.value !== saved) area.value = saved;
+        autoGrowPromptArea(area);
+      }
     }
 
-    async function saveSystemPrompt() {
-      const text = document.getElementById('systemPromptArea').value;
-      if (!text.trim() && !window.confirm('系统提示词为空，确定要清空已保存的提示词吗？')) return;
-      await vtuberRPC.call('config.updatePath', { path: 'llm.systemPrompt', value: text });
-      logMessage('PROMPT', 'System prompt saved successfully.', 'info');
+    /** 批量保存三个提示词（system/assist/user）；仅系统提示词为空需确认 */
+    async function savePrompts() {
+      const system = document.getElementById('systemPromptArea').value;
+      const assist = document.getElementById('assistPromptArea').value;
+      const user = document.getElementById('userPromptArea').value;
+      if (!system.trim() && !window.confirm('系统提示词为空，确定要清空已保存的提示词吗？')) return;
+      await vtuberRPC.call('config.updatePaths', { entries: [
+        { path: 'llm.systemPrompt', value: system },
+        { path: 'llm.assistPrompt', value: assist },
+        { path: 'llm.userPrompt', value: user },
+      ] });
+      logMessage('PROMPT', 'Prompts saved successfully (system / assist / user).', 'info');
     }
 
     async function runPlayground() {
       const prompt = document.getElementById('pgUserInput').value;
       const systemPrompt = document.getElementById('systemPromptArea').value;
+      const assistPrompt = document.getElementById('assistPromptArea').value;
+      const userPromptTemplate = document.getElementById('userPromptArea').value;
       const box = document.getElementById('pgOutputBox');
-      box.innerText = 'Inferencing LLM response and tracing tool calls...';
+      renderPgRunning();
       try {
-        const res = await vtuberRPC.call('llm.playground', { prompt, systemPrompt });
-        box.innerText = `[Completed in ${res.durationMs}ms]\n\nResponse Content:\n${res.result.content || '(Empty)'}\n\nTool Calls:\n${JSON.stringify(res.result.toolCalls, null, 2)}`;
+        const res = await vtuberRPC.call('llm.playground', { prompt, systemPrompt, assistPrompt, userPromptTemplate });
+        renderPgResult(res);
       } catch (e) {
-        box.innerText = 'Playground Error: ' + e.message;
+        renderPgError(e);
       }
+    }
+
+    /** ============ Playground 输出 UI：摘要行 / 模型回复 / 实际输出 / 工具调用轨迹 ============ */
+    const PG_MAX_ROUNDS = 6;
+    function pgSectionLabel(text) {
+      const el = document.createElement('div');
+      el.className = 'param-slider-label';
+      el.style.margin = '0';
+      el.textContent = text;
+      return el;
+    }
+    function pgBadge(text, kind) {
+      const el = document.createElement('span');
+      el.className = kind === 'ok' ? 'tac-badge tac-badge-success' : kind === 'fail' ? 'tac-badge tac-badge-error' : 'tac-badge';
+      el.style.cssText = 'font-size:10px; padding:1px 6px; flex-shrink:0;';
+      el.textContent = text;
+      return el;
+    }
+    function renderPgRunning() {
+      const box = document.getElementById('pgOutputBox');
+      box.innerHTML = '';
+      const el = document.createElement('div');
+      el.className = 'pg-running';
+      el.setAttribute('data-i18n', 'prompt.pgRunning');
+      el.textContent = vtuberI18n.t('prompt.pgRunning');
+      box.appendChild(el);
+    }
+    function renderPgError(e) {
+      const box = document.getElementById('pgOutputBox');
+      box.innerHTML = '';
+      const el = document.createElement('div');
+      el.style.cssText = 'color:var(--th-warning); white-space:pre-wrap;';
+      el.textContent = vtuberI18n.t('prompt.pgError') + (e && e.message ? e.message : String(e));
+      box.appendChild(el);
+    }
+    function renderPgResult(res) {
+      const box = document.getElementById('pgOutputBox');
+      box.innerHTML = '';
+      const result = (res && res.result) || {};
+      const toolCalls = Array.isArray(result.toolCalls) ? result.toolCalls : [];
+      const outputs = Array.isArray(res.outputs) ? res.outputs : [];
+      const decision = res.decision || (outputs.length ? 'replied' : 'silent');
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex; flex-direction:column; gap:10px;';
+
+      // 摘要行：耗时 · 轮次 · 完成原因 · 决策徽章 · 模型
+      const summary = document.createElement('div');
+      summary.style.cssText = 'display:flex; align-items:center; gap:8px; flex-wrap:wrap; color:var(--th-text-muted);';
+      summary.appendChild(Object.assign(document.createElement('span'), { textContent: `${res.durationMs ?? 0}ms` }));
+      summary.appendChild(Object.assign(document.createElement('span'), { textContent: `· ${vtuberI18n.t('prompt.pgRounds')}: ${result.rounds ?? 0}/${PG_MAX_ROUNDS}` }));
+      if (result.finishReason) summary.appendChild(Object.assign(document.createElement('span'), { textContent: `· ${result.finishReason}` }));
+      summary.appendChild(decision === 'replied' ? pgBadge(vtuberI18n.t('prompt.pgDecideReply'), 'ok') : pgBadge(vtuberI18n.t('prompt.pgDecideSilent'), ''));
+      if (res.model) summary.appendChild(Object.assign(document.createElement('span'), { textContent: `· ${res.model}` }));
+      wrap.appendChild(summary);
+
+      // 模型回复（response content）
+      const respBlock = document.createElement('div');
+      respBlock.style.cssText = 'display:flex; flex-direction:column; gap:4px;';
+      respBlock.appendChild(pgSectionLabel(vtuberI18n.t('prompt.pgResponse')));
+      const respText = document.createElement('pre');
+      respText.style.cssText = 'margin:0; white-space:pre-wrap; font-size:11px; line-height:1.5; color:var(--th-text-secondary);';
+      respText.textContent = result.content || vtuberI18n.t('prompt.pgEmptyResponse');
+      respBlock.appendChild(respText);
+      wrap.appendChild(respBlock);
+
+      // 实际输出（send_reply segments 落地内容）
+      const outBlock = document.createElement('div');
+      outBlock.style.cssText = 'display:flex; flex-direction:column; gap:4px;';
+      outBlock.appendChild(pgSectionLabel(vtuberI18n.t('prompt.pgOutputs')));
+      if (outputs.length) {
+        const ul = document.createElement('ul');
+        ul.style.cssText = 'margin:0; padding-left:16px; display:flex; flex-direction:column; gap:2px;';
+        for (const o of outputs) {
+          const li = document.createElement('li');
+          li.style.cssText = 'font-size:11px; line-height:1.5;';
+          li.appendChild(Object.assign(document.createElement('span'), { textContent: `[${o.method}] `, style: 'color:var(--th-accent);' }));
+          li.appendChild(document.createTextNode(o.text));
+          ul.appendChild(li);
+        }
+        outBlock.appendChild(ul);
+      } else {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'font-size:11px; color:var(--th-text-muted);';
+        empty.textContent = vtuberI18n.t('prompt.pgEmptyOutputs');
+        outBlock.appendChild(empty);
+      }
+      wrap.appendChild(outBlock);
+
+      // 工具调用轨迹：垂直步骤列表（序号 + 工具名 + 成败 + 折叠参数）
+      const traceBlock = document.createElement('div');
+      traceBlock.style.cssText = 'display:flex; flex-direction:column; gap:4px;';
+      traceBlock.appendChild(pgSectionLabel(vtuberI18n.t('prompt.pgToolTrace') + ` (${toolCalls.length})`));
+      if (toolCalls.length) {
+        const list = document.createElement('div');
+        list.style.cssText = 'display:flex; flex-direction:column; gap:4px;';
+        toolCalls.forEach((call, idx) => {
+          const step = document.createElement('div');
+          step.style.cssText = 'border:1px solid var(--th-border-subtle); border-left:2px solid ' + (call.ok ? 'var(--th-accent);' : 'var(--th-warning);') + ' padding:6px 8px; display:flex; flex-direction:column; gap:4px;';
+          const head = document.createElement('div');
+          head.style.cssText = 'display:flex; align-items:center; gap:8px;';
+          head.appendChild(Object.assign(document.createElement('span'), { textContent: `#${idx + 1}`, style: 'color:var(--th-text-muted); font-size:10px; flex-shrink:0;' }));
+          head.appendChild(pgBadge(call.name || '?', ''));
+          head.appendChild(call.ok === false ? pgBadge(vtuberI18n.t('prompt.pgToolFail'), 'fail') : pgBadge(vtuberI18n.t('prompt.pgToolOk'), 'ok'));
+          step.appendChild(head);
+          const argsJson = JSON.stringify(call.args ?? {}, null, 2);
+          if (argsJson !== '{}') {
+            const details = document.createElement('details');
+            const summary2 = document.createElement('summary');
+            summary2.style.cssText = 'font-size:10px; cursor:pointer; color:var(--th-text-muted); user-select:none;';
+            summary2.textContent = vtuberI18n.t('prompt.pgArgs');
+            const pre = document.createElement('pre');
+            pre.style.cssText = 'margin:4px 0 0; white-space:pre-wrap; font-size:10px; color:var(--th-text-secondary);';
+            pre.textContent = argsJson;
+            details.appendChild(summary2);
+            details.appendChild(pre);
+            step.appendChild(details);
+          }
+          list.appendChild(step);
+        });
+        traceBlock.appendChild(list);
+      } else {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'font-size:11px; color:var(--th-text-muted);';
+        empty.textContent = vtuberI18n.t('prompt.pgEmptyTools');
+        traceBlock.appendChild(empty);
+      }
+      wrap.appendChild(traceBlock);
+
+      box.appendChild(wrap);
     }
 
     /** 启停 Live2D 执行器（渲染窗口，与音频无关） */
@@ -5228,14 +6032,18 @@ const PROMPT_VAR_GROUPS = [
       c1.body.appendChild(filterGrid)
       host.appendChild(c1.card)
 
-      // ── 卡 2：事件清单 · EVENT 变量 ──
-      const c2 = tacticalCard('icon-pulse', '事件清单 · EVENT 变量 <span style="font-weight:400; font-size:10px; color:var(--th-text-muted);">EVENT FEED</span>', { badge: 'MODEL CONTEXT' })
+      // ── 卡 2：进批事件过滤 · {{events}} 主通道 ──
+      const c2 = tacticalCard('icon-pulse', '进批事件过滤 · {{events}} 主通道 <span style="font-weight:400; font-size:10px; color:var(--th-text-muted);">EVENT GATE</span>', { badge: 'MODEL INPUT' })
       const lenGrid = document.createElement('div')
       lenGrid.style.cssText = 'display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px;'
       lenGrid.innerHTML = `
-        <div class="cfg-field"><label class="cfg-field-label" title="清单最多呈现条数">清单长度上限</label>
+        <div class="cfg-field"><label class="cfg-field-label" title="单轮发送给模型的事件条数上限（超出保最新）">单轮发送上限</label>
           <input class="tac-input" type="number" id="tgMaxEvents" value="${Number(behavior.feed.maxEvents ?? 30)}"></div>`
       c2.body.appendChild(lenGrid)
+      const gateHint = document.createElement('div')
+      gateHint.style.cssText = 'font-size:11px; color:var(--th-text-muted); line-height:1.5;'
+      gateHint.textContent = '勾选的事件类型才会攒批触发大脑并进入本轮 {{events}}（系统后台事件只即时应对不攒批）；下方位图示例为事件在本轮 {{events}} 中的呈现格式。'
+      c2.body.appendChild(gateHint)
       for (const [groupName, title] of [['live', '直播间事件'], ['system', '系统后台事件']]) {
         const entries = TRIGGER_CATALOG.filter((e) => e.group === groupName)
         if (!entries.length) continue
@@ -5260,7 +6068,7 @@ const PROMPT_VAR_GROUPS = [
       previewBox.className = 'tactical-panel-elevated'
       previewBox.style.cssText = 'padding:12px; display:flex; flex-direction:column; gap:6px;'
       previewBox.innerHTML = `
-        <span class="param-slider-label" style="margin:0;">event事件内容示例</span>
+        <span class="param-slider-label" style="margin:0;">事件在 {{events}} 中的呈现示例</span>
         <pre id="tgPreviewBox" style="min-height:140px; max-height:260px; overflow:auto; white-space:pre-wrap; font-family:var(--font-mono); font-size:11px; margin:0; color:var(--th-text-secondary);"></pre>`
       c2.body.appendChild(previewBox)
       host.appendChild(c2.card)
