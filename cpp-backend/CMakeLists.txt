@@ -40,13 +40,15 @@ else()
     GIT_REPOSITORY https://github.com/zaphoyd/websocketpp.git
     GIT_TAG 0.8.2
     # GCC 11+ 拒绝构造/析构函数名的 template-id 写法（websocketpp 0.8.2 后未再发版）；
-    # 行首锚定只改成员声明，不碰合法的基类初始化 endpoint<...>(...) 与模板实参
-    PATCH_COMMAND sed -i -E
+    # 零反斜杠写法（反向引用经 ExternalProject 序列化会变成非法 CJK 转义）：
+    # 仅当模板名紧跟 "(" 时替换（成员声明），参数类型与基类初始化 endpoint<...>(...) 天然不匹配
+    PATCH_COMMAND sed -i
       -e "s/~basic<concurrency,names>/~basic/"
-      -e "s/^([[:space:]]*)(explicit )?basic<concurrency,names> *\\(/\\1\\2basic(/"
-      -e "s/^([[:space:]]*)(explicit )?syslog<concurrency,names> *\\(/\\1\\2syslog(/"
+      -e "s/basic<concurrency,names>(/basic(/g"
+      -e "s/~syslog<concurrency,names>/~syslog/"
+      -e "s/syslog<concurrency,names>(/syslog(/g"
       -e "s/~server<config>/~server/"
-      -e "s/^([[:space:]]*)server<config> *\\(/\\1server(/"
+      -e "s/server<config>(/server(/g"
       -e "s/~endpoint<connection,config>/~endpoint/"
       websocketpp/logger/basic.hpp
       websocketpp/logger/syslog.hpp
