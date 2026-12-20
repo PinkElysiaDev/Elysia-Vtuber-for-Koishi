@@ -16,7 +16,7 @@
     "music",
     "websocket"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@elysia-ai/request-kit": "^0.1.0",
     "@types/better-sqlite3": "^9.6.0",
